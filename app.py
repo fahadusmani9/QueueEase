@@ -111,6 +111,69 @@ border-radius:30px;background:#e9f7ef;color:#195c49;font-size:.86rem;font-weight
   .st-key-qe_welcome_actions [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important}
   .st-key-qe_welcome_actions [data-testid="stColumn"]{min-width:0;width:100%!important;flex:1 1 100%!important}
 }
+/* A calm blue canvas, with recognizable colors for different actions. */
+.stApp [data-testid="stMain"]{
+background:radial-gradient(ellipse at 94% 0%,#dbeafc 0%,transparent 36rem),linear-gradient(155deg,#eaf3ff,#f6faff 68%,#ecf5ff);color:#142b49}
+.stApp [data-testid="stHeader"]{background:#eaf3ff}
+.stApp [data-testid="stSidebar"]{background:#f5f9ff;border-color:#c9dcef}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button{background:#f5f9ff;color:#224369}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"]{background:#dbeaff!important;color:#143a6b!important;border-color:#b3cef1!important}
+.qe-brand,.qe-nav-caption{color:#23476f}
+.qe-topline{border-color:#c5d9f1;background:#f5faff;color:#16385f}
+.qe-topline strong{color:#16385f}
+.qe-hero{background:radial-gradient(ellipse at 100% 0%,#315f9f 0%,transparent 62%),linear-gradient(135deg,#14294a,#1c4b84);border:1px solid #214f83}
+.qe-hero .kicker{background:#244c81;border-color:#7da7dc;color:#f2f8ff}
+.qe-hero p{color:#edf5ff}
+.qe-journey{background:#1c3d68;border-color:#5e83b7}
+.qe-journey-row{color:#f0f7ff}
+.qe-journey-row+.qe-journey-row{border-color:#759acc66}
+.qe-step{background:#d9e9ff;color:#193d6c}
+.st-key-qe_card_visit,.st-key-qe_view_visitor{--qe-accent:#174b90;--qe-paper:#e3efff;--qe-ink:#18395d;--qe-edge:#a9c5eb}
+.st-key-qe_card_ticket,.st-key-qe_view_ticket{--qe-accent:#574190;--qe-paper:#f0eaff;--qe-ink:#402c6a;--qe-edge:#c9b9e9}
+.st-key-qe_card_practice,.st-key-qe_view_practice{--qe-accent:#136456;--qe-paper:#ddf5ed;--qe-ink:#124e45;--qe-edge:#9dcfbe}
+.st-key-qe_view_board{--qe-accent:#85500f;--qe-paper:#fff2d9;--qe-ink:#563607;--qe-edge:#e4c284}
+.st-key-qe_view_staff,.st-key-qe_view_admin{--qe-accent:#823e5f;--qe-paper:#fae9f1;--qe-ink:#622d49;--qe-edge:#dab2c8}
+.st-key-qe_welcome_actions :is(.st-key-qe_card_visit,.st-key-qe_card_ticket,.st-key-qe_card_practice){
+background:linear-gradient(145deg,var(--qe-paper),#fff);border:1px solid var(--qe-edge);
+border-block-start:4px solid var(--qe-accent);border-radius:19px;padding:1rem 1.05rem;
+box-shadow:0 6px 18px #193f7110;min-width:0}
+.qe-action-icon{display:grid;place-items:center;width:2.55rem;height:2.55rem;border-radius:.82rem;
+background:var(--qe-paper);color:var(--qe-accent);border:1px solid var(--qe-edge)}
+.qe-action-icon svg{width:1.4rem;height:1.4rem}
+.stApp [data-testid="stMain"] .st-key-qe_welcome_actions h3{font-size:1.34rem;color:var(--qe-ink,#142b49);margin:0}
+.stApp [data-testid="stMain"] .st-key-qe_welcome_actions [data-testid="stMarkdownContainer"]>p{color:var(--qe-ink,#142b49);line-height:1.5}
+.stApp [data-testid="stMain"] .st-key-qe_welcome_actions button:not(:disabled){
+background:var(--qe-accent)!important;border-color:var(--qe-accent)!important;color:#fff!important;
+border-radius:12px!important;min-height:3rem;padding:.5rem .6rem}
+.stApp [data-testid="stMain"] .st-key-qe_welcome_actions button p{color:inherit!important;
+font-size:clamp(1rem,2.7vw,1.13rem);font-weight:750;line-height:1.25;white-space:normal}
+.stApp [data-testid="stMain"] button:focus-visible{outline:2px solid #214e8b;outline-offset:3px}
+.stApp [data-testid="stMain"] .st-key-qe_welcome_actions button:hover{filter:brightness(.88)}
+.stApp [data-testid="stMain"] [data-testid="stWidgetLabel"] p,
+.stApp [data-testid="stMain"] [data-testid="stCaptionContainer"] p{color:#2b4262}
+.stApp [data-testid="stMain"] [data-testid="stMetric"]{background:var(--qe-paper,#e7f1ff);border-color:var(--qe-edge,#bdd3ef)}
+.stApp [data-testid="stMain"] [data-testid="stMetric"] p,
+.stApp [data-testid="stMain"] [data-testid="stMetricValue"]{color:var(--qe-ink,#16375d)!important}
+.qe-surface-head,.qe-location,.qe-panel,.qe-stub{background:var(--qe-paper,#e6f0ff);
+border-color:var(--qe-edge,#c1d6f2);color:var(--qe-ink,#183b65);border-radius:18px}
+.qe-surface-head{border-inline-start:5px solid var(--qe-accent,#24598e);padding:1rem 1.1rem}
+.qe-surface-head .qe-kicker,.qe-surface-head h2,.qe-surface-head p,.qe-location strong,.qe-panel p,.qe-stub strong{
+color:var(--qe-ink,#183b65)!important}
+.qe-ticket{background:linear-gradient(130deg,var(--qe-accent,#174b90),#263458);border-color:var(--qe-accent,#174b90)}
+.stApp [data-testid="stMain"] [data-testid="stExpander"] details{border-color:var(--qe-edge,#c5d7ee);border-radius:12px}
+.stApp [data-testid="stMain"] [data-testid="stExpander"] summary{background:var(--qe-paper,#e8f2ff)}
+.stApp [data-testid="stMain"] [data-testid="stExpander"] summary p{color:var(--qe-ink,#183b65);font-weight:670}
+.stApp [data-testid="stMain"] [data-testid="stForm"]{
+border:1px solid var(--qe-edge,#c6d8ef);border-radius:16px;background:#fff}
+.stApp [data-testid="stMain"] [data-testid="stTextInput"] input{color:#172f50}
+.stApp [data-testid="stMain"] [data-baseweb="input"]{border-color:#b4cbe7}
+.stApp [data-testid="stMain"] button[kind="primary"]:not(:disabled){
+background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b90)!important;color:#fff!important}
+.stApp [data-testid="stMain"] button[kind="primary"] p{color:inherit!important}
+@media(min-width:768px){
+.st-key-qe_welcome_actions [data-testid="stColumn"]{display:flex}
+.st-key-qe_welcome_actions :is(.st-key-qe_card_visit,.st-key-qe_card_ticket,.st-key-qe_card_practice){min-height:12.75rem}
+}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -891,6 +954,18 @@ def show_preview(page):
         jump("visitor", primary=True)
 
 
+def welcome_icon(kind):
+    icons = {
+        "visit": '<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V6Z"/><path d="M13 7v2m0 2v2m0 2v2"/>',
+        "ticket": '<circle cx="10" cy="10" r="5"/><path d="m14 14 5 5m-9-11v2l2 1"/>',
+        "practice": '<path d="M9 4h6m-5 0v6l-5 7a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-7V4M8 15h8"/>',
+    }
+    st.markdown('<span class="qe-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" '
+                'stroke-linecap="round" focusable="false">' + icons[kind] + '</svg></span>',
+                unsafe_allow_html=True)
+
+
 page = st.session_state.get("qe_page", "landing")
 if (page not in PAGES or (page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff")
         or (page == "admin" and not staff_session_unlocked())):
@@ -907,19 +982,22 @@ if page == "landing":
     with st.container(key="qe_welcome_actions"):
         st.subheader(t("Start here", "یہاں سے شروع کریں"))
         visitor, my_ticket, practice = st.columns(3)
-        with visitor, st.container(border=True):
+        with visitor, st.container(key="qe_card_visit"):
+            welcome_icon("visit")
             st.markdown("### " + t("Get a token", "ٹوکن لیں"))
             st.write(t("Choose a branch and join the queue.", "برانچ منتخب کر کے قطار میں شامل ہوں۔"))
             st.button(t("I’m a visitor", "میں وزیٹر ہوں"), type="primary", icon=":material/person:",
                       key="qe_choose_visitor", on_click=choose_workspace, args=("visitor",),
                       use_container_width=True)
-        with my_ticket, st.container(border=True):
+        with my_ticket, st.container(key="qe_card_ticket"):
+            welcome_icon("ticket")
             st.markdown("### " + t("My token", "میرا ٹوکن"))
             st.write(t("Enter the private code on your slip to check your turn.",
                        "اپنی باری دیکھنے کے لیے پرچی والا نجی کوڈ درج کریں۔"))
             st.button(t("Open my token", "میرا ٹوکن کھولیں"), icon=":material/confirmation_number:",
                       key="qe_jump_ticket", on_click=go, args=("ticket",), use_container_width=True)
-        with practice, st.container(border=True):
+        with practice, st.container(key="qe_card_practice"):
+            welcome_icon("practice")
             st.markdown("### " + t("Practice clinic", "پریکٹس کلینک"))
             st.write(t("Try registration and track a fictional token. No real data.",
                        "فرضی ٹوکن بنائیں اور اس کی باری دیکھیں۔ اصلی معلومات نہیں۔"))
@@ -932,15 +1010,17 @@ if page == "landing":
     stats[0].metric(t("Sample branches", "نمونہ برانچیں"), len(branches))
     stats[1].metric(t("Service queues", "سروس قطاریں"), len(catalog))
     stats[2].metric(t("Sample counters", "نمونہ کاؤنٹرز"), len(counters))
-elif page == "visitor":
-    show_visitor()
-elif page == "ticket":
-    show_ticket_page()
-elif page == "board":
-    show_public_display()
-elif page == "practice":
-    show_practice_clinic()
-elif page == "staff":
-    show_staff()
 else:
-    show_preview(page)
+    with st.container(key=f"qe_view_{page}"):
+        if page == "visitor":
+            show_visitor()
+        elif page == "ticket":
+            show_ticket_page()
+        elif page == "board":
+            show_public_display()
+        elif page == "practice":
+            show_practice_clinic()
+        elif page == "staff":
+            show_staff()
+        else:
+            show_preview(page)
