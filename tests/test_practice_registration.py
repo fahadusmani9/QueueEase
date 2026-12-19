@@ -53,3 +53,50 @@ class LivePracticeRegistrationTest(TestCase):
                     self.assertEqual(next(m for m in other.metric if m.label == "Waiting").value, "1")
                     ui.button(key="qe_nav_board").click().run()
                     self.assertEqual(next(m for m in ui.metric if m.label == "Waiting").value, "0")
+
+    def test_complete_practice_counter_flow_and_preview_recipients(self):
+        tables = []
+        original_table = st.table
+
+        def capture(data, *args, **kwargs):
+            tables.append(data)
+            return original_table(data, *args, **kwargs)
+
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "QUEUEEASE_DATABASE_URL": f"sqlite:///{tmp}/practice-counter-check.sqlite3"}):
+            with patch.object(st, "table", side_effect=capture):
+                ui = AppTest.from_file(str(APP)).run()
+                ui.button(key="qe_jump_practice").click().run()
+                ui.selectbox(key="qe_practice_doctor").set_value(2).run()
+
+                def submit():
+                    next(b for b in ui.button if b.label == "Generate practice token").click().run()
+
+                submit()
+                ui.selectbox(key="qe_practice_name").set_value("Sample Patient B")
+                ui.selectbox(key="qe_practice_phone").set_value("0000-0000002")
+                ui.selectbox(key="qe_practice_cnic").set_value("00000-0000002-0")
+                submit()
+                ui.button(key="qe_practice_call").click().run()
+                ui.button(key="qe_practice_miss").click().run()
+                self.assertFalse(ui.exception)
+                metrics = {m.label: m.value for m in ui.metric}
+                self.assertEqual((metrics["Current token"], metrics["Waiting"]), ("DEMO-2-002", "0"))
+                register, log = tables[-2:]
+                self.assertEqual([(r["Token"], r["Status"]) for r in register],
+                                 [("DEMO-2-001", "Missed"), ("DEMO-2-002", "Called")])
+                self.assertEqual([(r["Token"], r["Sample recipient"], r["Message preview"]) for r in log], [
+                    ("DEMO-2-002", "0000-0000002", "It’s your turn. Please come to reception."),
+                    ("DEMO-2-001", "0000-0000001", "You missed your turn. Contact reception."),
+                    ("DEMO-2-001", "0000-0000001", "It’s your turn. Please come to reception."),
+                ])
+                ui.selectbox(key="qe_practice_ticket_2").set_value(1).run()
+                self.assertTrue(any("Status: Missed" in w.value for w in ui.caption))
+                ui.button(key="qe_practice_start").click().run()
+                ui.button(key="qe_practice_complete").click().run()
+                self.assertEqual(next(m for m in ui.metric if m.label == "Seen today").value, "1")
+                ui.button(key="qe_nav_board").click().run()
+                self.assertEqual(next(m for m in ui.metric if m.label == "Waiting").value, "0")
+                ui.button(key="qe_nav_landing").click().run()
+                ui.button(key="qe_choose_staff").click().run()
+                self.assertTrue(any("passphrase is configured" in item.value for item in ui.info))

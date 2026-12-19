@@ -447,33 +447,59 @@ PRACTICE_CONTACTS = {
 }
 
 
-def practice_receipt(doctor, selected, baseline):
-    """Issue a pretend ticket in this browser session; never access the queue store."""
-    additions = dict(st.session_state.get("qe_practice_additions", {}))
-    with st.expander(t("Practice reception: issue a sample token", "پریکٹس استقبالیہ: نمونہ ٹوکن بنائیں")):
-        st.caption(t("Select a matching set of fictional details. A or B each ends in 1 or 2.",
-                     "ایک ہی فرضی مریض کی تفصیلات چنیں۔ پہلے مریض کے نمبر میں ۱ اور دوسرے میں ۲ ہے۔"))
+def practice_number(queue_id, number):
+    return f"DEMO-{queue_id}-{number:03d}"
+
+
+def practice_reception(doctor, queue_id):
+    """A disposable simulation. No queue store, SMS provider or shared records."""
+    sessions = st.session_state.setdefault("qe_practice_counters", {})
+    simulation = sessions.setdefault(queue_id, {
+        "tickets": [{"number": i, "alias": visit["sample_alias"], "state": visit["state"]}
+                    for i, visit in enumerate(doctor["visits"], 1)],
+        "notices": [],
+    })
+    records = simulation["tickets"]
+    surveys = simulation["notices"]
+    baseline = len(doctor["visits"])
+
+    def token_number(number):
+        return practice_number(queue_id, number)
+
+    def notice(row, kind):
+        # Seeded tickets lack a sample phone; an SMS is not even simulated for them.
+        if row.get("phone"):
+            surveys.append((row["number"], row["phone"], kind))
+
+    def call_waiting():
+        row = next((item for item in records if item["state"] == "waiting"), None)
+        if row:
+            row["state"] = "called"
+            notice(row, "called")
+
+    with st.expander(t("Practice Service Counter", "پریکٹس سروس کاؤنٹر"), expanded=True):
+        st.caption(t("Fictional details only. Tokens and message previews stay in this session.",
+                     "صرف فرضی معلومات۔ ٹوکن اور پیغام کا نمونہ اسی سیشن تک محدود ہے۔"))
         with st.form("qe_practice_reception"):
             name = st.selectbox(t("Sample patient name", "فرضی مریض کا نام"), tuple(PRACTICE_CONTACTS),
                                 key="qe_practice_name")
             phone = st.selectbox(t("Sample phone", "فرضی فون نمبر"),
-                                 [phone for phone, _ in PRACTICE_CONTACTS.values()], key="qe_practice_phone")
+                                 [value[0] for value in PRACTICE_CONTACTS.values()], key="qe_practice_phone")
             cnic = st.selectbox(t("Sample CNIC", "فرضی شناختی کارڈ نمبر"),
-                                [cnic for _, cnic in PRACTICE_CONTACTS.values()], key="qe_practice_cnic")
+                                [value[1] for value in PRACTICE_CONTACTS.values()], key="qe_practice_cnic")
             submit = st.form_submit_button(t("Generate practice token", "پریکٹس ٹوکن بنائیں"), type="primary")
+        matched = PRACTICE_CONTACTS[name] == (phone, cnic)
         if submit:
-            if PRACTICE_CONTACTS[name] != (phone, cnic):
+            if not matched:
                 st.warning(t("Choose matching sample details. No token was created.",
                              "ایک ہی فرضی مریض کی تفصیلات منتخب کریں۔ کوئی ٹوکن نہیں بنا۔"))
-            elif additions.get(selected, 0) >= 20:
+            elif len(records) - baseline >= 20:
                 st.info(t("You’ve reached 20 practice tokens for this doctor in this session.",
                           "اس سیشن میں اس ڈاکٹر کے ۲۰ پریکٹس ٹوکن بن چکے ہیں۔"))
             else:
-                additions[selected] = additions.get(selected, 0) + 1
-                st.session_state.qe_practice_additions = additions
-        extra = additions.get(selected, 0)
-        if extra and (not submit or PRACTICE_CONTACTS[name] == (phone, cnic)):
-            number = f"DEMO-{selected}-{baseline + extra:03d}"
+                records.append(dict(number=len(records) + 1, alias=name, phone=phone, cnic=cnic, state="waiting"))
+        if len(records) > baseline and (not submit or matched):
+            number = token_number(records[-1]["number"])
             st.success(t(f"Latest practice token: {number}", f"تازہ پریکٹس ٹوکن: {number}"))
             slip = printable_page(
                 t("QueueEase · Practice token", "کیو ایز · پریکٹس ٹوکن"),
@@ -486,7 +512,61 @@ def practice_receipt(doctor, selected, baseline):
             st.download_button(t("Download practice slip", "پریکٹس پرچی ڈاؤن لوڈ کریں"),
                                slip, f"queueease-{number}.html", mime="text/html",
                                key="qe_practice_print", on_click="ignore")
-    return additions.get(selected, 0)
+
+        st.markdown("**" + t("Manage the practice queue", "پریکٹس قطار چلائیں") + "**")
+        active = next((item for item in records if item["state"] in ("called", "serving")), None)
+        if active is None:
+            if st.button(t("Call next", "اگلی باری بلائیں"), key="qe_practice_call",
+                         disabled=not any(r["state"] == "waiting" for r in records)):
+                call_waiting()
+                st.rerun()
+        elif active["state"] == "called":
+            first, second = st.columns(2)
+            if first.button(t("Start service", "معائنہ شروع کریں"), key="qe_practice_start"):
+                active["state"] = "serving"
+                st.rerun()
+            if second.button(t("Mark missed & call next", "باری رہ گئی، اگلا مریض بلائیں"),
+                             key="qe_practice_miss"):
+                active["state"] = "missed"
+                notice(active, "missed")
+                call_waiting()
+                st.rerun()
+        else:
+            if st.button(t("Complete service", "معائنہ مکمل کریں"), key="qe_practice_complete"):
+                active["state"] = "completed"
+                st.rerun()
+
+    with st.expander(t("Practice register", "پریکٹس رجسٹر")):
+        st.caption(t("Per doctor, in this session only. The printable copy excludes contact details.",
+                     "ہر ڈاکٹر کا رجسٹر صرف اسی سیشن میں ہے۔ پرنٹ میں فون اور شناختی نمبر نہیں۔"))
+        if records:
+            columns = (t("Token", "ٹوکن"), t("Sample patient", "فرضی مریض"), t("Status", "حالت"))
+            rows = [(token_number(r["number"]), r["alias"], status_text(r["state"])) for r in records]
+            st.table([dict(zip(columns, row)) | {t("Sample phone", "فرضی فون"): r.get("phone", "—"),
+                                               t("Sample CNIC", "فرضی شناختی نمبر"): r.get("cnic", "—")}
+                      for row, r in zip(rows, records)])
+            report = printable_page(
+                t("QueueEase · Practice register", "کیو ایز · پریکٹس رجسٹر"),
+                [(t("Doctor", "ڈاکٹر"), doctor_title(doctor))], rows, columns=columns,
+                note=t("Fictional records only.", "صرف فرضی ریکارڈ۔"))
+            st.download_button(t("Download practice register", "پریکٹس رجسٹر ڈاؤن لوڈ کریں"),
+                               report, f"queueease-practice-register-{queue_id}.html",
+                               mime="text/html", key="qe_practice_print_register", on_click="ignore")
+        else:
+            st.caption(t("No practice tokens yet.", "ابھی کوئی پریکٹس ٹوکن نہیں۔"))
+
+    with st.expander(t("Simulated message log", "فرضی پیغامات کا ریکارڈ")):
+        st.caption(t("Preview only. No SMS has been sent.", "صرف نمونہ۔ کوئی SMS نہیں بھیجا گیا۔"))
+        copy = {"called": t("It’s your turn. Please come to reception.", "آپ کی باری ہے۔ استقبالیہ پر آئیں۔"),
+                "missed": t("You missed your turn. Contact reception.", "آپ کی باری رہ گئی۔ استقبالیہ سے رابطہ کریں۔")}
+        if surveys:
+            st.table([{t("Token", "ٹوکن"): token_number(number), t("Sample recipient", "فرضی وصول کنندہ"): phone,
+                       t("Message preview", "پیغام کا نمونہ"): copy[kind]}
+                      for number, phone, kind in reversed(surveys)])
+        else:
+            st.caption(t("No messages yet. Call a token that you registered above to see a preview.",
+                         "ابھی کوئی پیغام نہیں۔ نمونہ دیکھنے کے لیے اوپر بنایا ہوا ٹوکن بلائیں۔"))
+    return records
 
 
 def show_practice_clinic():
@@ -506,31 +586,33 @@ def show_practice_clinic():
         t("Sample doctor", "نمونہ ڈاکٹر"), list(by_id), key="qe_practice_doctor",
         format_func=lambda qid: f"{doctor_title(by_id[qid])} · {catalog_label(by_id[qid]['branch'])}",
     )
-    visits = by_id[selected]["visits"]
-    extra = practice_receipt(by_id[selected], selected, len(visits))
+    records = practice_reception(by_id[selected], selected)
 
     def sample_token(position):
-        return f"DEMO-{selected}-{position:03d}"
+        return practice_number(selected, position)
 
-    waiting = [idx for idx, visit in enumerate(visits, 1) if visit["state"] == "waiting"]
-    waiting.extend(range(len(visits) + 1, len(visits) + extra + 1))
-    serving = [idx for idx, visit in enumerate(visits, 1) if visit["state"] == "serving"]
-    completed = sum(visit["state"] == "completed" for visit in visits)
+    waiting = [r["number"] for r in records if r["state"] == "waiting"]
+    active = next((r["number"] for r in records if r["state"] in ("called", "serving")), None)
+    completed = sum(r["state"] == "completed" for r in records)
+    serving = sum(r["state"] == "serving" for r in records)
     a, b, c, d = st.columns(4)
-    a.metric(t("Current token", "موجودہ ٹوکن"), sample_token(serving[0]) if serving else "—")
+    a.metric(t("Current token", "موجودہ ٹوکن"), sample_token(active) if active else "—")
     b.metric(t("Waiting", "انتظار میں"), len(waiting))
-    c.metric(t("With doctor", "ڈاکٹر کے پاس"), len(serving))
+    c.metric(t("With doctor", "ڈاکٹر کے پاس"), serving)
     d.metric(t("Seen today", "آج معائنہ مکمل"), completed)
-    if waiting:
+    if records:
         st.subheader(t("Try visitor tracking", "وزیٹر ٹریکنگ آزمائیں"))
-        chosen = st.selectbox(t("Sample waiting token", "نمونہ منتظر ٹوکن"), waiting,
+        positions = {r["number"]: r["state"] for r in records}
+        trackable = waiting + [i for i in positions if i not in waiting]
+        chosen = st.selectbox(t("Sample waiting token", "نمونہ منتظر ٹوکن"), trackable,
                               key=f"qe_practice_ticket_{selected}", format_func=sample_token)
-        ahead = waiting.index(chosen)
-        left, right = st.columns(2)
-        left.metric(t("People ahead", "آپ سے آگے"), ahead)
-        right.metric(t("People behind you", "آپ کے پیچھے"), len(waiting) - ahead - 1)
-    else:
-        st.caption(t("This sample doctor has no waiting tokens.", "اس نمونہ ڈاکٹر کی قطار میں کوئی منتظر ٹوکن نہیں۔"))
+        status = positions[chosen]
+        st.caption(t("Status", "حالت") + ": " + status_text(status))
+        if status == "waiting":
+            ahead = waiting.index(chosen)
+            left, right = st.columns(2)
+            left.metric(t("People ahead", "آپ سے آگے"), ahead)
+            right.metric(t("People behind you", "آپ کے پیچھے"), len(waiting) - ahead - 1)
 
 
 def unlock():
