@@ -1,5 +1,5 @@
 # QueueEase
-A first working milestone for the university QueueEase PRD/SRS. A visitor takes a token, tracks it from the same or a second browser, and sees when the single demo counter calls it. Staff can call, start, complete, or mark a missed turn. The public board contains token numbers only. English and Urdu UI labels are available.
+A first working milestone for the university QueueEase PRD/SRS. A visitor takes a token, tracks it from the same or a second browser, and sees when the selected fictional branch and service counter call it. Staff can call, start, complete, or mark a missed turn. The public board contains token numbers only. English and Urdu UI labels are available. The sample directory is stored in the database: Main and East branches have separate service queues and counters. Each queue has independent numbering, wait estimates and staff actions. Existing Main Branch tickets keep their original numbers.
 
 ## Run with Streamlit
 Use Python 3.10+ (Windows: `py` may be used instead of `python`).

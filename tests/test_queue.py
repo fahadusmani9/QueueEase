@@ -45,6 +45,34 @@ class QueueTests(unittest.TestCase):
         with self.assertRaises(QueueError):
             self.store.change_active(active["id"], "completed")
 
+    def test_branches_and_services_have_isolated_queues(self):
+        catalog = self.store.catalog()
+        self.assertEqual({q["branch"] for q in catalog}, {"Main Branch", "East Branch"})
+        a = self.store.issue(1)
+        b = self.store.issue(3)
+        self.assertEqual(self.store.track(b)["branch"], "East Branch")
+        self.assertEqual(self.store.track(b)["ahead"], 0)
+        self.assertEqual(self.store.call_next(3), 1)
+        self.assertEqual(self.store.track(a)["state"], "waiting")
+        self.assertEqual(self.store.track(b)["state"], "called")
+        active, _ = self.store.board(3)
+        with self.assertRaises(QueueError):
+            self.store.change_active(active["id"], "serving", 1)
+        with self.assertRaises(QueueError):
+            self.store.cancel(a, 3)
+        self.store.change_active(active["id"], "serving", 3)
+        self.assertEqual(self.store.track(b)["state"], "serving")
+
+    def test_seed_preserves_active_queue_on_reopen(self):
+        code = self.store.issue(2)
+        another = QueueStore(self.url)
+        try:
+            second = another.issue(2)
+            self.assertEqual(another.track(second)["number"], 2)
+            self.assertEqual(another.track(code)["state"], "waiting")
+        finally:
+            another.engine.dispose()
+
     def test_unique_numbers_under_concurrent_issue(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             codes = list(pool.map(lambda _: self.store.issue(), range(25)))

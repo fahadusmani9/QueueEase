@@ -147,6 +147,7 @@ def show_error(exc):
         "empty": t("No waiting tokens yet.", "ابھی قطار میں کوئی ٹوکن نہیں ہے۔"),
         "cannot_cancel": t("Only a waiting token can be cancelled.", "صرف زیر انتظار ٹوکن منسوخ کیا جا سکتا ہے۔"),
         "invalid_transition": t("This token has already changed. Refresh and try again.", "ٹوکن کی حالت بدل چکی ہے۔ صفحہ تازہ کر کے کوشش کریں۔"),
+        "unknown_queue": t("That service queue is not available.", "یہ سروس قطار دستیاب نہیں ہے۔"),
     }
     st.error(msgs.get(str(exc), t("Queue service temporarily unavailable.", "قطار کی سروس عارضی طور پر دستیاب نہیں۔")))
 
@@ -181,6 +182,7 @@ if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
     store = get_store(db)
+    catalog = store.catalog()
 except (SQLAlchemyError, ValueError):
     st.error(t("The queue database is unavailable.", "قطار کا ڈیٹا بیس دستیاب نہیں۔"))
     st.stop()
@@ -244,12 +246,41 @@ def jump(page, caption=None, key=None, primary=False):
               key=key or f"qe_jump_{page}", type="primary" if primary else "secondary")
 
 
-def location_card():
+CATALOG_UR = {
+    "QueueEase Demo Center": "کیو ایز نمونہ سینٹر",
+    "Main Branch": "مرکزی برانچ",
+    "East Branch": "مشرقی برانچ",
+    "General enquiries": "عمومی معلومات",
+    "Document collection": "دستاویزات کی وصولی",
+    "Student services": "طلبہ کی خدمات",
+    "Counter 1": "کاؤنٹر ۱",
+    "Counter 2": "کاؤنٹر ۲",
+}
+
+
+def catalog_label(value):
+    return CATALOG_UR.get(value, value) if urdu else value
+
+
+def queue_picker(scope):
+    branches = list(dict.fromkeys(q["branch"] for q in catalog))
+    col_a, col_b = st.columns(2)
+    branch = col_a.selectbox(t("Branch", "برانچ"), branches, format_func=catalog_label, key=f"{scope}_branch")
+    records = {q["id"]: q for q in catalog if q["branch"] == branch}
+    qid = col_b.selectbox(t("Service", "سروس"), list(records),
+        format_func=lambda id_: catalog_label(records[id_]["service"]),
+        key=f"{scope}_service_{branches.index(branch)}")
+    return records[qid]
+
+
+def location_card(queue=None):
+    q = queue or catalog[0]
+    fields = ("branch", "service", "counter")
+    detail = " · ".join(escape(catalog_label(q[k])) for k in fields)
     st.markdown(
         f'<div class="qe-location" dir="{"rtl" if urdu else "ltr"}">'
-        f'<strong>{t("QueueEase Demo Center", "کیو ایز نمونہ سینٹر")}</strong>'
-        f'<div>{t("Main Branch · General enquiries · Counter 1", "مرکزی برانچ · عمومی معلومات · کاؤنٹر ۱")}</div></div>',
-        unsafe_allow_html=True,
+        f'<strong>{escape(catalog_label(q.get("organization", catalog[0]["organization"])))}</strong>'
+        f'<div>{detail}</div></div>', unsafe_allow_html=True,
     )
 
 
@@ -265,11 +296,12 @@ def show_tracking(code):
         return
     st.markdown(
         f'<div class="qe-ticket" dir="{"rtl" if urdu else "ltr"}"><div>'
-        f'<p>{t("Digital ticket", "ڈیجیٹل ٹوکن")}</p><strong>{ticket(state["number"])}</strong></div>'
+        f'<p>{t("Digital ticket", "ڈیجیٹل ٹوکن")}</p><strong>{ticket(state["number"], state["queue_id"])}</strong></div>'
         f'<span class="qe-state">{status_text(state["state"])}</span></div>', unsafe_allow_html=True,
     )
+    location_card(state)
     c1, c2, c3 = st.columns(3)
-    c1.metric(t("Your token", "آپ کا ٹوکن"), ticket(state["number"]))
+    c1.metric(t("Your token", "آپ کا ٹوکن"), ticket(state["number"], state["queue_id"]))
     c2.metric(t("Status", "حالت"), status_text(state["state"]))
     c3.metric(t("People ahead", "آپ سے پہلے"), state["ahead"] if state["ahead"] is not None else "—")
     if state["state"] == "waiting":
@@ -279,12 +311,13 @@ def show_tracking(code):
             st.info(t("You’re next in the waiting queue. Watch for your call.", "قطار میں اگلی باری آپ کی ہے۔ اعلان دیکھتے رہیں۔"))
         if st.button(t("Cancel my token", "میرا ٹوکن منسوخ کریں"), key="cancel_token"):
             try:
-                store.cancel(code)
+                store.cancel(code, state["queue_id"])
                 st.rerun()
             except QueueError as e:
                 show_error(e)
     if state["state"] == "called":
-        st.success(t("It’s your turn. Please go to Counter 1.", "آپ کی باری ہے۔ کاؤنٹر ۱ پر جائیں۔"))
+        counter = catalog_label(state["counter"])
+        st.success(t(f"It’s your turn. Please go to {counter}.", f"آپ کی باری ہے۔ {counter} پر جائیں۔"))
     st.caption(t("Last refreshed", "آخری اپ ڈیٹ") + " · " +
                datetime.now(ZoneInfo("Asia/Karachi")).strftime("%H:%M:%S PKT"))
 
@@ -293,7 +326,8 @@ def show_visitor():
     qe_heading(t("Visitor dashboard", "وزیٹر ڈیش بورڈ"), t("Your visit", "آپ کا دورہ"),
                t("Take a digital token or resume tracking with your private code.",
                  "ڈیجیٹل ٹوکن لیں یا اپنے نجی کوڈ سے باری دوبارہ دیکھیں۔"))
-    location_card()
+    queue = queue_picker("visitor")
+    location_card(queue)
     if st.button(t("Join the queue", "قطار میں شامل ہوں"), type="primary", key="join_token"):
         try:
             old_code = st.session_state.get("current_code")
@@ -301,7 +335,7 @@ def show_visitor():
             if previous and previous["state"] in ("waiting", "called", "serving"):
                 st.warning(t("You already have an active token in this session.", "اس سیشن میں آپ کا ٹوکن پہلے سے موجود ہے۔"))
             else:
-                st.session_state.current_code = store.issue()
+                st.session_state.current_code = store.issue(queue["id"])
                 st.rerun()
         except QueueError as e:
             show_error(e)
@@ -331,14 +365,15 @@ def show_visitor():
 
 
 @st.fragment(run_every=5)
-def show_board():
+def show_board(queue):
     try:
-        active, waiting = store.board()
+        active, waiting = store.board(queue["id"])
     except SQLAlchemyError:
         st.warning(t("Could not refresh the board.", "بورڈ کی معلومات تازہ نہیں ہو سکیں۔"))
         return
     a, b = st.columns(2)
-    a.metric(t("Now at Counter 1", "کاؤنٹر ۱ پر موجود ٹوکن"), ticket(active["number"]) if active else "—")
+    c = catalog_label(queue["counter"])
+    a.metric(t(f"Now at {c}", f"{c} پر موجود ٹوکن"), ticket(active["number"], queue["id"]) if active else "—")
     b.metric(t("Waiting", "انتظار میں"), len(waiting))
     st.caption(t("Refreshes every five seconds. The board never shows names or private codes.",
                  "ہر پانچ سیکنڈ بعد تازہ ہوتا ہے۔ یہاں نام یا نجی کوڈ ظاہر نہیں ہوتے۔"))
@@ -347,8 +382,9 @@ def show_board():
 def show_public_display():
     qe_heading(t("Public display", "عوامی سکرین"), t("Live queue board", "قطار کا لائیو بورڈ"),
                t("See the current token and the number of people waiting.", "موجودہ ٹوکن اور انتظار کرنے والوں کی تعداد دیکھیں۔"))
-    location_card()
-    show_board()
+    queue = queue_picker("board")
+    location_card(queue)
+    show_board(queue)
 
 
 def unlock():
@@ -388,12 +424,14 @@ def staff_action(fn, *args):
 
 
 def show_staff():
-    qe_heading(t("Staff workspace", "عملے کے لیے"), t("Counter 1", "کاؤنٹر ۱"),
+    qe_heading(t("Staff workspace", "عملے کے لیے"), t("Service counter", "سروس کاؤنٹر"),
                t("Call the next person, start service, and close the ticket when done.",
                  "اگلی باری بلائیں، سروس شروع کریں اور مکمل ہونے پر ٹوکن بند کریں۔"))
     if unlock():
+        queue = queue_picker("staff")
+        location_card(queue)
         try:
-            active, waiting = store.board()
+            active, waiting = store.board(queue["id"])
         except SQLAlchemyError:
             st.error(t("The counter cannot load the queue.", "کاؤنٹر قطار نہیں کھول سکا۔"))
             st.stop()
@@ -401,24 +439,24 @@ def show_staff():
         if active:
             st.markdown(
                 f'<div class="qe-ticket" dir="{"rtl" if urdu else "ltr"}"><div>'
-                f'<p>{t("Current token", "موجودہ ٹوکن")}</p><strong>{ticket(active["number"])}</strong></div>'
+                f'<p>{t("Current token", "موجودہ ٹوکن")}</p><strong>{ticket(active["number"], queue["id"])}</strong></div>'
                 f'<span class="qe-state">{status_text(active["state"])}</span></div>',
                 unsafe_allow_html=True,
             )
             if active["state"] == "called":
                 if st.button(t("Start service", "سروس شروع کریں"), type="primary", key="start_service"):
-                    staff_action(store.change_active, active["id"], "serving")
+                    staff_action(store.change_active, active["id"], "serving", queue["id"])
                 if st.button(t("Mark missed", "باری چھوٹ گئی"), key="mark_missed"):
-                    staff_action(store.change_active, active["id"], "missed")
+                    staff_action(store.change_active, active["id"], "missed", queue["id"])
             elif st.button(t("Complete service", "سروس مکمل کریں"), type="primary", key="complete_service"):
-                staff_action(store.change_active, active["id"], "completed")
+                staff_action(store.change_active, active["id"], "completed", queue["id"])
         elif st.button(t("Call next token", "اگلا ٹوکن بلائیں"), type="primary", key="call_next", disabled=not waiting):
-            staff_action(store.call_next)
+            staff_action(store.call_next, queue["id"])
         if st.button(t("Refresh counter", "کاؤنٹر تازہ کریں"), key="staff_refresh"):
             st.rerun()
         if waiting:
             st.write(t("Next in line", "اگلی باریاں") + ": " +
-                     " · ".join(ticket(r["number"]) for r in waiting[:8]))
+                     " · ".join(ticket(r["number"], queue["id"]) for r in waiting[:8]))
 
 
 def show_ticket_page():
@@ -473,8 +511,8 @@ def show_preview(page):
               "پروفائل کی تبدیلی دستیاب نہیں۔ یہ سکرین نام، فون یا ای میل محفوظ نہیں کرتی۔"),
             [(t("Language", "زبان"), t("Use the sidebar to switch between English and Urdu.", "انگریزی یا اردو کے لیے سائیڈ بار استعمال کریں۔"))]),
         "admin": (t("Operations", "عملی امور"),
-            t("Administration is not enabled. The demo runs one fictional branch and counter.",
-              "انتظامیہ دستیاب نہیں۔ نمونہ ایک فرضی برانچ اور کاؤنٹر پر چلتا ہے۔"),
+            t("Administration is not enabled. The service directory contains fictional branches and counters.",
+              "انتظامیہ دستیاب نہیں۔ سروس ڈائریکٹری میں فرضی برانچیں اور کاؤنٹر ہیں۔"),
             [(t("Branches and services", "برانچیں اور خدمات"), t("Configuration is planned, not connected.", "ترتیبات منصوبے میں ہیں، ابھی دستیاب نہیں۔")),
              (t("Counters and reports", "کاؤنٹر اور رپورٹس"), t("No administrative actions or sample statistics are shown.", "انتظامی کاروائی یا فرضی اعداد نہیں دکھائے جاتے۔"))]),
     }
@@ -497,15 +535,19 @@ if page not in PAGES:
     page = "landing"
 st.markdown(
     f'<header class="qe-topline" dir="{"rtl" if urdu else "ltr"}"><strong>{escape(label(page))}</strong>'
-    f'<span class="qe-demo-tag">{t("University demo", "یونیورسٹی نمونہ")}</span></header>',
+    '</header>',
     unsafe_allow_html=True,
 )
-if store.sqlite:
-    st.caption(t("One fictional service center. Do not enter personal information.",
-                 "ایک فرضی سروس سینٹر۔ ذاتی معلومات درج نہ کریں۔"))
+st.caption(t("Fictional service-center data. Do not enter personal information.",
+             "سروس سینٹر کا ڈیٹا فرضی ہے۔ ذاتی معلومات درج نہ کریں۔"))
 if page == "landing":
     show_landing_hero()
-    location_card()
+    branches = {q["branch"] for q in catalog}
+    counters = {(q["branch"], q["counter"]) for q in catalog}
+    stats = st.columns(3)
+    stats[0].metric(t("Sample branches", "نمونہ برانچیں"), len(branches))
+    stats[1].metric(t("Service queues", "سروس قطاریں"), len(catalog))
+    stats[2].metric(t("Sample counters", "نمونہ کاؤنٹرز"), len(counters))
     left, right = st.columns(2)
     with left:
         panel(t("Plan less, wait virtually", "وقت بچائیں اور دور سے انتظار کریں"),
