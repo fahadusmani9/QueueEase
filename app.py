@@ -105,6 +105,11 @@ border-radius:30px;background:#e9f7ef;color:#195c49;font-size:.86rem;font-weight
 @media(max-width:690px){.stApp [data-testid="stMainBlockContainer"]{padding-top:1.35rem}}
 @media(max-width:690px){.qe-hero{grid-template-columns:1fr;gap:.8rem}.qe-journey{gap:0}
 .qe-journey-row{padding:.39rem}.qe-ticket{grid-template-columns:1fr auto}.qe-state{max-width:8rem}}
+@media(max-width:767px){
+  .st-key-qe_welcome_desktop_staff,
+  .st-key-qe_welcome_roles [data-testid="stColumn"]:has(.st-key-qe_welcome_desktop_staff){display:none!important}
+  .st-key-qe_welcome_roles [data-testid="stColumn"]{min-width:0;flex-basis:100%}
+}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -222,8 +227,16 @@ def label(page):
     return t(*PAGES[page][:2])
 
 
+def staff_session_unlocked():
+    return (st.session_state.get("qe_workspace") == "staff"
+            and st.session_state.get("staff_unlocked", False)
+            and len(config("QUEUEEASE_STAFF_PIN")) >= 12)
+
+
 def go(page):
     if page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff":
+        return
+    if page == "admin" and not staff_session_unlocked():
         return
     st.session_state.qe_page = page
 
@@ -245,17 +258,27 @@ with st.sidebar:
     st.markdown(f'<div class="qe-brand">{BRAND}<span>QueueEase</span></div>', unsafe_allow_html=True)
     workspace = st.session_state.get("qe_workspace", "visitor")
     if workspace == "staff":
-        groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), ("landing", "staff", "board", "practice", "admin")),)
+        staff_pages = ("landing", "staff", "board", "practice")
+        if staff_session_unlocked():
+            staff_pages += ("admin",)
+        groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), staff_pages),)
     else:
         groups = (
             (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "board", "practice")),
             (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
             (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
         )
-    for title, pages in groups:
+    for index, (title, pages) in enumerate(groups):
         st.markdown(f'<div class="qe-nav-caption">{escape(title)}</div>', unsafe_allow_html=True)
         for item in pages:
             nav_button(item)
+        if index == 0 and workspace != "staff":
+            with st.expander(t("Staff access", "عملے کے لیے رسائی"), expanded=False):
+                st.caption(t("Clinic staff only. The counter requires a staff passphrase.",
+                             "صرف کلینک کے عملے کے لیے۔ کاؤنٹر کے لیے اسٹاف پاس فریز درکار ہے۔"))
+                st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
+                          key="qe_sidebar_choose_staff", on_click=choose_workspace, args=("staff",),
+                          use_container_width=True)
 
 
 def panel(title, desc, preview=False):
@@ -868,7 +891,8 @@ def show_preview(page):
 
 
 page = st.session_state.get("qe_page", "landing")
-if page not in PAGES or (page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff"):
+if (page not in PAGES or (page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff")
+        or (page == "admin" and not staff_session_unlocked())):
     page = "landing"
 st.markdown(
     f'<header class="qe-topline" dir="{"rtl" if urdu else "ltr"}"><strong>{escape(label(page))}</strong>'
@@ -885,19 +909,20 @@ if page == "landing":
     stats[0].metric(t("Sample branches", "نمونہ برانچیں"), len(branches))
     stats[1].metric(t("Service queues", "سروس قطاریں"), len(catalog))
     stats[2].metric(t("Sample counters", "نمونہ کاؤنٹرز"), len(counters))
-    left, right = st.columns(2)
-    with left:
-        panel(t("Patients and visitors", "مریض اور وزیٹر"),
-              t("Get a token or enter the private code reception gave you to see your turn.",
-                "ٹوکن لیں یا اپنی باری دیکھنے کے لیے استقبالیہ کا دیا ہوا نجی کوڈ درج کریں۔"))
-        st.button(t("I’m a visitor", "میں وزیٹر ہوں"), type="primary", icon=":material/person:",
-                  key="qe_choose_visitor", on_click=choose_workspace, args=("visitor",))
-    with right:
-        panel(t("Clinic reception", "کلینک کا استقبالیہ"),
-              t("Choose a doctor, issue a visitor token, and call the next person.",
-                "ڈاکٹر منتخب کریں، وزیٹر کا ٹوکن بنائیں اور اگلی باری بلائیں۔"))
-        st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
-                  key="qe_choose_staff", on_click=choose_workspace, args=("staff",))
+    with st.container(key="qe_welcome_roles"):
+        left, right = st.columns(2)
+        with left:
+            panel(t("Patients and visitors", "مریض اور وزیٹر"),
+                  t("Get a token or enter the private code reception gave you to see your turn.",
+                    "ٹوکن لیں یا اپنی باری دیکھنے کے لیے استقبالیہ کا دیا ہوا نجی کوڈ درج کریں۔"))
+            st.button(t("I’m a visitor", "میں وزیٹر ہوں"), type="primary", icon=":material/person:",
+                      key="qe_choose_visitor", on_click=choose_workspace, args=("visitor",))
+        with right, st.container(key="qe_welcome_desktop_staff"):
+            panel(t("Clinic reception", "کلینک کا استقبالیہ"),
+                  t("Choose a doctor, issue a visitor token, and call the next person.",
+                    "ڈاکٹر منتخب کریں، وزیٹر کا ٹوکن بنائیں اور اگلی باری بلائیں۔"))
+            st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
+                      key="qe_choose_staff", on_click=choose_workspace, args=("staff",))
     jump("board")
     jump("practice", t("Try the practice clinic", "پریکٹس کلینک آزمائیں"))
 elif page == "visitor":

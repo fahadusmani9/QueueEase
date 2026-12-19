@@ -100,3 +100,16 @@ class LivePracticeRegistrationTest(TestCase):
                 ui.button(key="qe_nav_landing").click().run()
                 ui.button(key="qe_choose_staff").click().run()
                 self.assertTrue(any("passphrase is configured" in item.value for item in ui.info))
+
+    def test_sidebar_staff_entry_is_a_gate_not_access(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "QUEUEEASE_DATABASE_URL": f"sqlite:///{tmp}/staff-gate.sqlite3",
+                "QUEUEEASE_STAFF_PIN": ""}):
+            view = AppTest.from_file(str(APP)).run()
+            self.assertTrue(any(e.label == "Staff access" for e in view.sidebar.expander))
+            self.assertTrue(any(b.key == "qe_sidebar_choose_staff" for b in view.sidebar.button))
+            view.button(key="qe_sidebar_choose_staff").click().run()
+            self.assertTrue(any("passphrase is configured" in w.value for w in view.info))
+            self.assertFalse(any(b.key == "qe_nav_admin" for b in view.sidebar.button))
+            self.assertFalse(any(b.label == "Generate visitor token" for b in view.button))
+            self.assertFalse(any("reception register" in e.label for e in view.expander))
