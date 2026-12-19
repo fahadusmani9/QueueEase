@@ -1,5 +1,6 @@
 """QueueEase: virtual tokens and a staff counter, in English and Urdu."""
 from datetime import datetime
+from html import escape
 import os
 from pathlib import Path
 import re
@@ -14,12 +15,49 @@ from queue_store import QueueError, QueueStore, ticket
 
 st.set_page_config(page_title="QueueEase | Digital Queue", page_icon="🎟️", layout="wide")
 st.markdown("""<style>
-.qe-hero{padding:1.55rem 1.7rem;border:1px solid #356755;border-radius:22px;background:#113f36;color:#effff7;margin-bottom:1.15rem}
-.qe-hero .kicker{color:#a8e0c5;font-size:.94rem;font-weight:650;letter-spacing:.045em}
-.qe-hero h1{color:#fff!important;margin:.26rem 0 .44rem;padding:0;font-size:clamp(2rem,5vw,3rem)}
-.qe-hero p{color:#deefe7;font-size:1.05rem;line-height:1.6;margin:0}
-div[data-testid="stMetricValue"]{font-size:clamp(1.35rem,4vw,2.2rem)!important}
-@media(max-width:640px){.qe-hero{padding:1.1rem}}
+.qe-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;
+grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:1.55rem;align-items:center;
+padding:clamp(1.2rem,4vw,2.75rem);border-radius:24px;background:linear-gradient(125deg,#103d39,#006a5c);color:#f4fff9;margin:.6rem 0 1rem}
+.qe-hero:after{content:"";position:absolute;inset:-45% -7% auto auto;width:30rem;aspect-ratio:1;
+border:1px solid #d8fff833;border-radius:50%;box-shadow:0 0 0 2.5rem #ffffff0b,0 0 0 5rem #ffffff08;z-index:-1}
+.qe-hero .kicker{display:inline-flex;align-items:center;border:1px solid #78b9ae;border-radius:40px;
+padding:.3rem .68rem;background:#124b43;color:#d0fff0;font-size:.88rem;font-weight:730}
+.qe-hero h1{color:#fff!important;margin:.35rem 0 .52rem;padding:0;font-size:clamp(2.25rem,6vw,4.05rem);
+line-height:1.08;letter-spacing:-.05em}
+.qe-hero p{color:#e1f3eb;font-size:1.1rem;line-height:1.55;margin:0;max-width:34rem}
+.qe-hero[dir=rtl] h1{letter-spacing:normal}
+.qe-journey{display:grid;gap:.52rem;padding:.8rem;border-radius:16px;background:#0d483e;border:1px solid #5c9d91}
+.qe-journey-row{display:flex;gap:.65rem;align-items:center;padding:.52rem;color:#effff6;font-weight:680;line-height:1.3}
+.qe-journey-row+.qe-journey-row{border-top:1px solid #6fafa256}
+.qe-step{display:inline-grid;place-items:center;flex:none;width:2rem;height:2rem;
+background:#c9f1e2;color:#124638;border-radius:10px;font-size:.85rem;font-weight:820}
+.qe-location,.qe-surface-head,.qe-ticket{border:1px solid #c6ded7;background:#f5fffb;
+color:#193d36;border-radius:16px;padding:.82rem 1rem;margin:.05rem 0 .6rem}
+.qe-location{display:flex;flex-wrap:wrap;gap:.36rem .68rem;color:#245146;font-size:.93rem;align-items:center}
+.qe-location div{display:inline-block}.qe-location strong{font-weight:760;color:#193d36}
+.qe-surface-head .qe-kicker{color:#0b6756;font-weight:800;font-size:.89rem}
+.qe-surface-head h2{font-size:clamp(1.4rem,3vw,1.85rem);color:#193d36;margin:.24rem 0 .35rem;padding:0;line-height:1.22}
+.qe-surface-head p,.qe-ticket p{margin:0;color:#315b52;font-size:1rem;line-height:1.47}
+.qe-ticket{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.8rem;
+background:#e5f8f1;border-inline-start:5px solid #087663}
+.qe-ticket strong{display:block;color:#123e35;font-size:clamp(1.6rem,5vw,2.2rem);line-height:1.18}
+.qe-ticket .qe-state{color:#165648;background:#fff;border:1px solid #8ebcac;border-radius:20px;
+padding:.33rem .62rem;font-size:.92rem;font-weight:720}
+.qe-caption{font-size:.95rem}
+.stApp [data-testid="stTabs"] [role="tab"]{min-height:2.8rem;padding:.3rem .68rem}
+.stApp [data-testid="stTabs"] [role="tab"] p{font-size:1rem;font-weight:680}
+.stApp button[kind="primary"]{background:#066c59!important;color:white!important;border-color:#066c59!important;
+min-height:2.72rem;border-radius:10px!important}
+.stApp button[kind="primary"]:hover{background:#045243!important;border-color:#045243!important}
+.stApp button[kind="primary"]:focus-visible{outline:2px solid #169283;outline-offset:3px}
+.stApp button[kind="primary"]:disabled{background:#dbe8e4!important;color:#425b55!important;border-color:#bacfc7!important}
+.stApp [data-testid="stMetric"]{padding:.72rem .85rem;border:1px solid #c6ded7;
+border-radius:14px;background:#f6fffb;color:#173f35}
+.stApp [data-testid="stMetric"] p,.stApp [data-testid="stMetricValue"]{color:#173f35!important}
+.stApp [data-testid="stMetricValue"]{font-size:clamp(1.28rem,4vw,1.88rem)!important}
+.stApp [data-testid="stMetricValue"]>div{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:690px){.qe-hero{grid-template-columns:1fr;gap:.8rem}.qe-journey{gap:0}
+.qe-journey-row{padding:.39rem}.qe-ticket{grid-template-columns:1fr auto}.qe-state{max-width:8rem}}
 </style>""", unsafe_allow_html=True)
 
 lang = st.radio("Language / زبان", ("English", "اردو"), horizontal=True, label_visibility="collapsed")
@@ -67,13 +105,28 @@ def show_error(exc):
     st.error(msgs.get(str(exc), t("Queue service temporarily unavailable.", "قطار کی سروس عارضی طور پر دستیاب نہیں۔")))
 
 
+def qe_heading(kicker, title, description):
+    st.markdown(
+        f'<section class="qe-surface-head" dir="{"rtl" if urdu else "ltr"}">'
+        f'<div class="qe-kicker">{escape(kicker)}</div><h2>{escape(title)}</h2>'
+        f'<p>{escape(description)}</p></section>', unsafe_allow_html=True,
+    )
+
+
+steps = (
+    t("Join the queue", "قطار میں شامل ہوں"),
+    t("Track your position", "اپنی باری دیکھیں"),
+    t("Go to the counter when called", "بلانے پر کاؤنٹر پر جائیں"),
+)
+journey = "".join(
+    f'<div class="qe-journey-row"><span class="qe-step" aria-hidden="true">{i:02}</span>'
+    f'<span>{escape(label)}</span></div>' for i, label in enumerate(steps, 1)
+)
 st.markdown(
-    '<section class="qe-hero" dir="' + ("rtl" if urdu else "ltr") + '">'
-    '<div class="kicker">' + t("VIRTUAL QUEUE · UNIVERSITY MVP", "ورچوئل قطار · یونیورسٹی کا نمونہ") + '</div>'
-    '<h1>QueueEase</h1><p>' +
-    t("Get a token. Track your turn. Arrive when you’re needed.",
-      "ٹوکن لیں، اپنی باری دیکھیں اور وقت پر پہنچیں۔") + '</p></section>',
-    unsafe_allow_html=True,
+    f'<section class="qe-hero" dir="{"rtl" if urdu else "ltr"}"><div>'
+    f'<div class="kicker">{t("DIGITAL SERVICE QUEUE · DEMO", "ڈیجیٹل قطار · نمونہ")}</div>'
+    f'<h1>QueueEase</h1><p>{t("Wait virtually. Go to the counter when it’s your turn.", "دور سے اپنی باری دیکھیں اور وقت پر کاؤنٹر پر جائیں۔")}</p></div>'
+    f'<div class="qe-journey">{journey}</div></section>', unsafe_allow_html=True,
 )
 db = config("QUEUEEASE_DATABASE_URL")
 if not db:
@@ -87,8 +140,12 @@ except (SQLAlchemyError, ValueError):
 if store.sqlite:
     st.info(t("Demo only · One fictional service center. Do not enter real personal information.",
               "صرف نمونہ · ایک فرضی سروس سینٹر۔ اصل ذاتی معلومات درج نہ کریں۔"))
-st.caption(t("QueueEase Demo Center · Main Branch · General enquiries · Counter 1",
-             "کیو ایز نمونہ سینٹر · مرکزی برانچ · عمومی معلومات · کاؤنٹر ۱"))
+st.markdown(
+    f'<div class="qe-location" dir="{"rtl" if urdu else "ltr"}">'
+    f'<strong>{t("QueueEase Demo Center", "کیو ایز نمونہ سینٹر")}</strong>'
+    f'<div>{t("Main Branch · General enquiries · Counter 1", "مرکزی برانچ · عمومی معلومات · کاؤنٹر ۱")}</div></div>',
+    unsafe_allow_html=True,
+)
 
 visitor, display, staff = st.tabs([
     t("Get or track a token", "ٹوکن لیں یا باری دیکھیں"),
@@ -107,6 +164,11 @@ def show_tracking(code):
     if not state:
         st.warning(t("Tracking code not found.", "ٹریکنگ کوڈ نہیں ملا۔"))
         return
+    st.markdown(
+        f'<div class="qe-ticket" dir="{"rtl" if urdu else "ltr"}"><div>'
+        f'<p>{t("Digital ticket", "ڈیجیٹل ٹوکن")}</p><strong>{ticket(state["number"])}</strong></div>'
+        f'<span class="qe-state">{status_text(state["state"])}</span></div>', unsafe_allow_html=True,
+    )
     c1, c2, c3 = st.columns(3)
     c1.metric(t("Your token", "آپ کا ٹوکن"), ticket(state["number"]))
     c2.metric(t("Status", "حالت"), status_text(state["state"]))
@@ -129,7 +191,9 @@ def show_tracking(code):
 
 
 with visitor:
-    st.subheader(t("Your visit", "آپ کا دورہ"))
+    qe_heading(t("Visitor dashboard", "وزیٹر ڈیش بورڈ"), t("Your visit", "آپ کا دورہ"),
+               t("Take a digital token or resume tracking with your private code.",
+                 "ڈیجیٹل ٹوکن لیں یا اپنے نجی کوڈ سے باری دوبارہ دیکھیں۔"))
     if st.button(t("Join the queue", "قطار میں شامل ہوں"), type="primary", key="join_token"):
         try:
             old_code = st.session_state.get("current_code")
@@ -221,7 +285,9 @@ def staff_action(fn, *args):
 
 
 with staff:
-    st.subheader(t("Counter 1 · Staff", "کاؤنٹر ۱ · عملہ"))
+    qe_heading(t("Staff workspace", "عملے کے لیے"), t("Counter 1", "کاؤنٹر ۱"),
+               t("Call the next person, start service, and close the ticket when done.",
+                 "اگلی باری بلائیں، سروس شروع کریں اور مکمل ہونے پر ٹوکن بند کریں۔"))
     if unlock():
         try:
             active, waiting = store.board()
@@ -230,7 +296,12 @@ with staff:
             st.stop()
         st.metric(t("Waiting", "انتظار میں"), len(waiting))
         if active:
-            st.info(f"{ticket(active['number'])} · {status_text(active['state'])}")
+            st.markdown(
+                f'<div class="qe-ticket" dir="{"rtl" if urdu else "ltr"}"><div>'
+                f'<p>{t("Current token", "موجودہ ٹوکن")}</p><strong>{ticket(active["number"])}</strong></div>'
+                f'<span class="qe-state">{status_text(active["state"])}</span></div>',
+                unsafe_allow_html=True,
+            )
             if active["state"] == "called":
                 if st.button(t("Start service", "سروس شروع کریں"), type="primary", key="start_service"):
                     staff_action(store.change_active, active["id"], "serving")
