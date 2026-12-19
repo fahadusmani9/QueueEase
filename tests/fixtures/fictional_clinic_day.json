@@ -1,0 +1,47 @@
+{
+  "scenario": "A fictional clinic day. Generated test data only; never load into a live queue.",
+  "queues": [
+    {
+      "queue_id": 1,
+      "branch": "Main Branch",
+      "doctor": "Dr. Amina (sample)",
+      "visits": [
+        {"sample_alias": "Sample Patient A", "state": "completed"},
+        {"sample_alias": "Sample Patient B", "state": "completed"},
+        {"sample_alias": "Sample Patient C", "state": "serving"},
+        {"sample_alias": "Sample Patient D", "state": "waiting"}
+      ],
+      "expected": {"waiting": 1, "current_token": 3, "with_doctor": 1, "served_today": 2}
+    },
+    {
+      "queue_id": 2,
+      "branch": "Main Branch",
+      "doctor": "Dr. Bilal (sample)",
+      "visits": [],
+      "expected": {"waiting": 0, "current_token": null, "with_doctor": 0, "served_today": 0}
+    },
+    {
+      "queue_id": 3,
+      "branch": "East Branch",
+      "doctor": "Dr. Sana (sample)",
+      "visits": [
+        {"sample_alias": "Sample Patient A", "state": "completed"},
+        {"sample_alias": "Sample Patient B", "state": "waiting"},
+        {"sample_alias": "Sample Patient C", "state": "waiting"},
+        {"sample_alias": "Sample Patient D", "state": "waiting"}
+      ],
+      "expected": {"waiting": 3, "current_token": null, "with_doctor": 0, "served_today": 1}
+    },
+    {
+      "queue_id": 4,
+      "branch": "East Branch",
+      "doctor": "Dr. Hamza (sample)",
+      "visits": [
+        {"sample_alias": "Sample Patient A", "state": "serving"},
+        {"sample_alias": "Sample Patient B", "state": "waiting"},
+        {"sample_alias": "Sample Patient C", "state": "waiting"}
+      ],
+      "expected": {"waiting": 2, "current_token": 1, "with_doctor": 1, "served_today": 0}
+    }
+  ]
+}
