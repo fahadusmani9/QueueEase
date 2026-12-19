@@ -105,10 +105,11 @@ border-radius:30px;background:#e9f7ef;color:#195c49;font-size:.86rem;font-weight
 @media(max-width:690px){.stApp [data-testid="stMainBlockContainer"]{padding-top:1.35rem}}
 @media(max-width:690px){.qe-hero{grid-template-columns:1fr;gap:.8rem}.qe-journey{gap:0}
 .qe-journey-row{padding:.39rem}.qe-ticket{grid-template-columns:1fr auto}.qe-state{max-width:8rem}}
+.st-key-qe_welcome_actions h3{margin:0 0 .35rem;font-size:1.19rem}
+.st-key-qe_welcome_actions button{min-height:2.65rem}
 @media(max-width:767px){
-  .st-key-qe_welcome_desktop_staff,
-  .st-key-qe_welcome_roles [data-testid="stColumn"]:has(.st-key-qe_welcome_desktop_staff){display:none!important}
-  .st-key-qe_welcome_roles [data-testid="stColumn"]{min-width:0;flex-basis:100%}
+  .st-key-qe_welcome_actions [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important}
+  .st-key-qe_welcome_actions [data-testid="stColumn"]{min-width:0;width:100%!important;flex:1 1 100%!important}
 }
 </style>""", unsafe_allow_html=True)
 
@@ -903,28 +904,34 @@ st.caption(t("Fictional service-center data. Do not enter personal information."
              "سروس سینٹر کا ڈیٹا فرضی ہے۔ ذاتی معلومات درج نہ کریں۔"))
 if page == "landing":
     show_landing_hero()
+    with st.container(key="qe_welcome_actions"):
+        st.subheader(t("Start here", "یہاں سے شروع کریں"))
+        visitor, my_ticket, practice = st.columns(3)
+        with visitor, st.container(border=True):
+            st.markdown("### " + t("Get a token", "ٹوکن لیں"))
+            st.write(t("Choose a branch and join the queue.", "برانچ منتخب کر کے قطار میں شامل ہوں۔"))
+            st.button(t("I’m a visitor", "میں وزیٹر ہوں"), type="primary", icon=":material/person:",
+                      key="qe_choose_visitor", on_click=choose_workspace, args=("visitor",),
+                      use_container_width=True)
+        with my_ticket, st.container(border=True):
+            st.markdown("### " + t("My token", "میرا ٹوکن"))
+            st.write(t("Enter the private code on your slip to check your turn.",
+                       "اپنی باری دیکھنے کے لیے پرچی والا نجی کوڈ درج کریں۔"))
+            st.button(t("Open my token", "میرا ٹوکن کھولیں"), icon=":material/confirmation_number:",
+                      key="qe_jump_ticket", on_click=go, args=("ticket",), use_container_width=True)
+        with practice, st.container(border=True):
+            st.markdown("### " + t("Practice clinic", "پریکٹس کلینک"))
+            st.write(t("Try registration and track a fictional token. No real data.",
+                       "فرضی ٹوکن بنائیں اور اس کی باری دیکھیں۔ اصلی معلومات نہیں۔"))
+            st.button(t("Try the practice clinic", "پریکٹس کلینک آزمائیں"), icon=":material/science:",
+                      key="qe_jump_practice", on_click=go, args=("practice",), use_container_width=True)
+    jump("board")
     branches = {q["branch"] for q in catalog}
     counters = {(q["branch"], q["counter"]) for q in catalog}
     stats = st.columns(3)
     stats[0].metric(t("Sample branches", "نمونہ برانچیں"), len(branches))
     stats[1].metric(t("Service queues", "سروس قطاریں"), len(catalog))
     stats[2].metric(t("Sample counters", "نمونہ کاؤنٹرز"), len(counters))
-    with st.container(key="qe_welcome_roles"):
-        left, right = st.columns(2)
-        with left:
-            panel(t("Patients and visitors", "مریض اور وزیٹر"),
-                  t("Get a token or enter the private code reception gave you to see your turn.",
-                    "ٹوکن لیں یا اپنی باری دیکھنے کے لیے استقبالیہ کا دیا ہوا نجی کوڈ درج کریں۔"))
-            st.button(t("I’m a visitor", "میں وزیٹر ہوں"), type="primary", icon=":material/person:",
-                      key="qe_choose_visitor", on_click=choose_workspace, args=("visitor",))
-        with right, st.container(key="qe_welcome_desktop_staff"):
-            panel(t("Clinic reception", "کلینک کا استقبالیہ"),
-                  t("Choose a doctor, issue a visitor token, and call the next person.",
-                    "ڈاکٹر منتخب کریں، وزیٹر کا ٹوکن بنائیں اور اگلی باری بلائیں۔"))
-            st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
-                      key="qe_choose_staff", on_click=choose_workspace, args=("staff",))
-    jump("board")
-    jump("practice", t("Try the practice clinic", "پریکٹس کلینک آزمائیں"))
 elif page == "visitor":
     show_visitor()
 elif page == "ticket":

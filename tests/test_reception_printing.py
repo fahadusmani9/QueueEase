@@ -35,7 +35,7 @@ class ReceptionPrintingTests(unittest.TestCase):
 
                 with patch.object(st, "download_button", side_effect=capture):
                     staff = AppTest.from_file(str(APP)).run()
-                    staff.button(key="qe_choose_staff").click().run()
+                    staff.button(key="qe_sidebar_choose_staff").click().run()
                     self.assertNotIn("qe_print_register", outputs)
                     staff.text_input[0].set_value("test-only-staff-credential")
                     next(b for b in staff.button if b.label == "Unlock staff counter").click().run()

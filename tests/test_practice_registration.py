@@ -98,7 +98,7 @@ class LivePracticeRegistrationTest(TestCase):
                 ui.button(key="qe_nav_board").click().run()
                 self.assertEqual(next(m for m in ui.metric if m.label == "Waiting").value, "0")
                 ui.button(key="qe_nav_landing").click().run()
-                ui.button(key="qe_choose_staff").click().run()
+                ui.button(key="qe_sidebar_choose_staff").click().run()
                 self.assertTrue(any("passphrase is configured" in item.value for item in ui.info))
 
     def test_sidebar_staff_entry_is_a_gate_not_access(self):
@@ -113,3 +113,17 @@ class LivePracticeRegistrationTest(TestCase):
             self.assertFalse(any(b.key == "qe_nav_admin" for b in view.sidebar.button))
             self.assertFalse(any(b.label == "Generate visitor token" for b in view.button))
             self.assertFalse(any("reception register" in e.label for e in view.expander))
+
+    def test_welcome_has_patient_actions_and_staff_only_in_sidebar(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "QUEUEEASE_DATABASE_URL": f"sqlite:///{tmp}/welcome.sqlite3"}):
+            view = AppTest.from_file(str(APP)).run()
+            self.assertFalse(view.exception)
+            self.assertFalse(any("Clinic reception" in getattr(w, "value", "")
+                                 for w in view.main.markdown))
+            self.assertFalse(any("clinic staff" in b.label for b in view.main.button))
+            self.assertTrue(any(b.key == "qe_sidebar_choose_staff" for b in view.sidebar.button))
+            self.assertTrue({"qe_choose_visitor", "qe_jump_ticket", "qe_jump_practice"}.issubset(
+                {b.key for b in view.main.button}))
+            view.main.button(key="qe_jump_ticket").click().run()
+            self.assertTrue(any(w.label == "Private tracking code" for w in view.main.text_input))
