@@ -73,6 +73,28 @@ class QueueTests(unittest.TestCase):
         finally:
             another.engine.dispose()
 
+    def test_reception_ticket_and_doctor_counts(self):
+        first = self.store.issue(3, sample_alias="Sample Patient A")
+        mine = self.store.issue(3, sample_alias="Sample Patient B")
+        self.store.issue(3, sample_alias="Sample Patient C")
+        with self.assertRaises(QueueError):
+            self.store.issue(3, sample_alias="not-a-seeded-alias")
+        status = self.store.track(mine)
+        self.assertEqual((status["sample_alias"], status["ahead"], status["behind"]),
+                         ("Sample Patient B", 1, 1))
+        self.assertEqual(self.store.doctor_counts(3)["waiting"], 3)
+        self.assertEqual(self.store.doctor_counts(1)["waiting"], 0)
+        self.store.call_next(3)
+        active, waiting = self.store.board(3)
+        self.assertNotIn("sample_alias", active)
+        self.assertNotIn("tracking_code", waiting[0])
+        self.store.change_active(active["id"], "serving", 3)
+        self.assertEqual(self.store.doctor_counts(3)["with_doctor"], 1)
+        self.store.change_active(active["id"], "completed", 3)
+        self.assertEqual(self.store.track(first)["state"], "completed")
+        self.assertEqual(self.store.doctor_counts(3)["served_today"], 1)
+        self.assertEqual(self.store.track(mine)["ahead"], 0)
+
     def test_unique_numbers_under_concurrent_issue(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             codes = list(pool.map(lambda _: self.store.issue(), range(25)))

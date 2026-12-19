@@ -1,6 +1,7 @@
 """Transactional, independent FIFO queues for the QueueEase MVP."""
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 import secrets
 
 from sqlalchemy import (
@@ -32,6 +33,17 @@ history = Table("token_events", metadata,
     Column("state", String(16), nullable=False),
     Column("at", DateTime(timezone=True), nullable=False))
 
+clinic_doctors = Table("qe_clinic_doctors", metadata,
+    Column("queue_id", Integer, ForeignKey("queues.id"), primary_key=True),
+    Column("display_name", String(70), nullable=False))
+reception_tickets = Table("qe_reception_tickets", metadata,
+    Column("token_id", Integer, ForeignKey("tokens.id"), primary_key=True),
+    Column("sample_alias", String(32), nullable=False))
+
+CLINIC_FLOW_VERSION = 1
+SAMPLE_ALIASES = ("Sample Patient A", "Sample Patient B", "Sample Patient C", "Sample Patient D")
+SAMPLE_DOCTORS = ((1, "Dr. Amina (sample)"), (2, "Dr. Bilal (sample)"),
+                  (3, "Dr. Sana (sample)"), (4, "Dr. Hamza (sample)"))
 QUEUE_ID = 1
 # Deterministic fictional fixtures. Never overwrite an existing configured row.
 SAMPLE_QUEUES = (
@@ -81,11 +93,15 @@ class QueueStore:
             from sqlalchemy.dialects import postgresql, sqlite
             dialect = sqlite if self.sqlite else postgresql
             c.execute(dialect.insert(queues).values(entries).on_conflict_do_nothing(index_elements=["id"]))
+            doctors = [dict(queue_id=qid, display_name=name) for qid, name in SAMPLE_DOCTORS]
+            c.execute(dialect.insert(clinic_doctors).values(doctors).on_conflict_do_nothing(index_elements=["queue_id"]))
 
     def catalog(self):
-        fields = [queues.c.id, queues.c.organization, queues.c.branch, queues.c.service, queues.c.counter]
+        fields = [queues.c.id, queues.c.organization, queues.c.branch, queues.c.service, queues.c.counter,
+                  clinic_doctors.c.display_name.label("doctor")]
+        q = select(*fields).select_from(queues.outerjoin(clinic_doctors)).order_by(queues.c.id)
         with self.engine.connect() as c:
-            return [dict(row) for row in c.execute(select(*fields).order_by(queues.c.id)).mappings()]
+            return [dict(row) for row in c.execute(q).mappings()]
 
     @contextmanager
     def mutate(self, queue_id):
@@ -107,7 +123,9 @@ class QueueStore:
                 c.rollback()
                 raise
 
-    def issue(self, queue_id=QUEUE_ID):
+    def issue(self, queue_id=QUEUE_ID, *, sample_alias=None):
+        if sample_alias is not None and sample_alias not in SAMPLE_ALIASES:
+            raise QueueError("invalid_sample_alias")
         with self.mutate(queue_id) as (c, queue):
             waiting = c.scalar(select(func.count()).select_from(tokens).where(
                 tokens.c.queue_id == queue_id, tokens.c.state == "waiting"))
@@ -120,6 +138,8 @@ class QueueStore:
                 tracking_code=code, state="waiting", created_at=t, updated_at=t)).inserted_primary_key[0]
             c.execute(update(queues).where(queues.c.id == queue_id).values(next_number=number + 1))
             c.execute(insert(history).values(token_id=pk, state="waiting", at=t))
+            if sample_alias:
+                c.execute(insert(reception_tickets).values(token_id=pk, sample_alias=sample_alias))
         return code
 
     def _update(self, c, row, state):
@@ -166,19 +186,44 @@ class QueueStore:
         active = next((r for r in data if r["state"] in ACTIVE), None)
         return active, [r for r in data if r["state"] == "waiting"]
 
+    @staticmethod
+    def _today_window():
+        tz = ZoneInfo("Asia/Karachi")
+        day = now().astimezone(tz).date()
+        start = datetime.combine(day, time.min, tzinfo=tz)
+        end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz)
+        return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+    def doctor_counts(self, queue_id):
+        start, end = self._today_window()
+        q = select(
+            func.count().filter(tokens.c.state == "waiting").label("waiting"),
+            func.max(tokens.c.number).filter(tokens.c.state.in_(ACTIVE)).label("current_token"),
+            func.count().filter(tokens.c.state == "serving").label("with_doctor"),
+            func.count().filter(tokens.c.state == "completed", tokens.c.updated_at >= start,
+                                tokens.c.updated_at < end).label("served_today"),
+        ).where(tokens.c.queue_id == queue_id)
+        with self.engine.connect() as c:
+            return dict(c.execute(q).mappings().one())
+
     def track(self, code):
         mine = tokens.alias("mine")
         ahead = tokens.alias("ahead")
         counts = select(func.count()).select_from(ahead).where(ahead.c.queue_id == mine.c.queue_id,
             ahead.c.number < mine.c.number, ahead.c.state == "waiting").scalar_subquery()
+        behind = tokens.alias("behind")
+        later = select(func.count()).select_from(behind).where(behind.c.queue_id == mine.c.queue_id,
+            behind.c.number > mine.c.number, behind.c.state == "waiting").scalar_subquery()
         current = tokens.alias("active_token")
         active = select(current.c.number).where(current.c.queue_id == mine.c.queue_id,
             current.c.state.in_(ACTIVE)).scalar_subquery()
-        q = select(mine.c.number, mine.c.state, counts.label("ahead"),
+        q = select(mine.c.number, mine.c.state, counts.label("ahead"), later.label("behind"),
                    active.label("active"), mine.c.queue_id, queues.c.branch, queues.c.service,
-                   queues.c.counter, queues.c.service_minutes).join(
-            queues, queues.c.id == mine.c.queue_id).where(
-                mine.c.tracking_code == code)
+                   queues.c.counter, queues.c.service_minutes,
+                   clinic_doctors.c.display_name.label("doctor"), reception_tickets.c.sample_alias).join(
+            queues, queues.c.id == mine.c.queue_id).outerjoin(
+            clinic_doctors, clinic_doctors.c.queue_id == mine.c.queue_id).outerjoin(
+            reception_tickets, reception_tickets.c.token_id == mine.c.id).where(mine.c.tracking_code == code)
         with self.engine.connect() as c:
             result = c.execute(q).mappings().first()
         if not result:
@@ -187,5 +232,5 @@ class QueueStore:
         if row["state"] == "waiting":
             row["estimate"] = (row["ahead"] + (row["active"] is not None)) * row["service_minutes"]
         else:
-            row["ahead"] = row["estimate"] = None
+            row["ahead"] = row["behind"] = row["estimate"] = None
         return row

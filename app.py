@@ -127,14 +127,14 @@ def config(key, default=""):
 
 # Streamlit can retain the imported module and cached DB objects across a deploy.
 # Resolve the current implementation before constructing a fresh catalog resource.
-if not hasattr(queue_store.QueueStore, "catalog"):
+if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 1:
     queue_store = reload(queue_store)
 QueueError = queue_store.QueueError
 ticket = queue_store.ticket
 
 
 @st.cache_resource
-def get_catalog_store(url):
+def get_clinic_store(url):
     return queue_store.QueueStore(url)
 
 
@@ -157,6 +157,7 @@ def show_error(exc):
         "cannot_cancel": t("Only a waiting token can be cancelled.", "صرف زیر انتظار ٹوکن منسوخ کیا جا سکتا ہے۔"),
         "invalid_transition": t("This token has already changed. Refresh and try again.", "ٹوکن کی حالت بدل چکی ہے۔ صفحہ تازہ کر کے کوشش کریں۔"),
         "unknown_queue": t("That service queue is not available.", "یہ سروس قطار دستیاب نہیں ہے۔"),
+        "invalid_sample_alias": t("Choose a fictional patient from the list.", "فہرست سے فرضی مریض منتخب کریں۔"),
     }
     st.error(msgs.get(str(exc), t("Queue service temporarily unavailable.", "قطار کی سروس عارضی طور پر دستیاب نہیں۔")))
 
@@ -190,7 +191,7 @@ db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
-    store = get_catalog_store(db)
+    store = get_clinic_store(db)
     catalog = store.catalog()
 except (SQLAlchemyError, ValueError):
     st.error(t("The queue database is unavailable.", "قطار کا ڈیٹا بیس دستیاب نہیں۔"))
@@ -220,7 +221,16 @@ def label(page):
 
 
 def go(page):
+    if page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff":
+        return
     st.session_state.qe_page = page
+
+
+def choose_workspace(role):
+    st.session_state.staff_unlocked = False
+    st.session_state.pop("staff_receipt", None)
+    st.session_state.qe_workspace = role
+    go("staff" if role == "staff" else "visitor")
 
 
 def nav_button(page):
@@ -231,12 +241,16 @@ def nav_button(page):
 
 with st.sidebar:
     st.markdown(f'<div class="qe-brand">{BRAND}<span>QueueEase</span></div>', unsafe_allow_html=True)
-    for title, pages in (
-        (t("WORKSPACE", "کام کی جگہ"), ("landing", "visitor", "ticket", "board")),
-        (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
-        (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
-        (t("OPERATIONS", "عملی امور"), ("staff", "admin")),
-    ):
+    workspace = st.session_state.get("qe_workspace", "visitor")
+    if workspace == "staff":
+        groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), ("landing", "staff", "board", "admin")),)
+    else:
+        groups = (
+            (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "board")),
+            (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
+            (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
+        )
+    for title, pages in groups:
         st.markdown(f'<div class="qe-nav-caption">{escape(title)}</div>', unsafe_allow_html=True)
         for item in pages:
             nav_button(item)
@@ -268,7 +282,19 @@ CATALOG_UR = {
 
 
 def catalog_label(value):
+    names = {
+        "QueueEase Demo Center": ("QueueEase Sample Clinic", "کیو ایز فرضی کلینک"),
+        "General enquiries": ("General consultation", "عمومی معائنہ"),
+        "Document collection": ("Follow-up visit", "دوبارہ معائنہ"),
+        "Student services": ("Wellness consultation", "صحت سے متعلق مشاورت"),
+    }
+    if value in names:
+        return t(*names[value])
     return CATALOG_UR.get(value, value) if urdu else value
+
+
+def doctor_title(queue):
+    return queue.get("doctor") or t("Doctor not assigned", "ڈاکٹر مقرر نہیں")
 
 
 def queue_picker(scope):
@@ -276,8 +302,8 @@ def queue_picker(scope):
     col_a, col_b = st.columns(2)
     branch = col_a.selectbox(t("Branch", "برانچ"), branches, format_func=catalog_label, key=f"{scope}_branch")
     records = {q["id"]: q for q in catalog if q["branch"] == branch}
-    qid = col_b.selectbox(t("Service", "سروس"), list(records),
-        format_func=lambda id_: catalog_label(records[id_]["service"]),
+    qid = col_b.selectbox(t("Doctor and service", "ڈاکٹر اور سروس"), list(records),
+        format_func=lambda id_: f'{doctor_title(records[id_])} · {catalog_label(records[id_]["service"])}',
         key=f"{scope}_service_{branches.index(branch)}")
     return records[qid]
 
@@ -285,7 +311,7 @@ def queue_picker(scope):
 def location_card(queue=None):
     q = queue or catalog[0]
     fields = ("branch", "service", "counter")
-    detail = " · ".join(escape(catalog_label(q[k])) for k in fields)
+    detail = " · ".join([escape(doctor_title(q)), *(escape(catalog_label(q[k])) for k in fields)])
     st.markdown(
         f'<div class="qe-location" dir="{"rtl" if urdu else "ltr"}">'
         f'<strong>{escape(catalog_label(q.get("organization", catalog[0]["organization"])))}</strong>'
@@ -297,6 +323,7 @@ def location_card(queue=None):
 def show_tracking(code):
     try:
         state = store.track(code)
+        counts = store.doctor_counts(state["queue_id"]) if state else None
     except SQLAlchemyError:
         st.warning(t("Could not refresh; try again shortly.", "تازہ معلومات نہ مل سکیں؛ دوبارہ کوشش کریں۔"))
         return
@@ -308,11 +335,21 @@ def show_tracking(code):
         f'<p>{t("Digital ticket", "ڈیجیٹل ٹوکن")}</p><strong>{ticket(state["number"], state["queue_id"])}</strong></div>'
         f'<span class="qe-state">{status_text(state["state"])}</span></div>', unsafe_allow_html=True,
     )
+    if state.get("sample_alias"):
+        alias = state["sample_alias"]
+        st.success(t(f"Reception created this token for {alias}.", f"استقبالیہ نے یہ ٹوکن {alias} کے لیے بنایا ہے۔"))
     location_card(state)
     c1, c2, c3 = st.columns(3)
     c1.metric(t("Your token", "آپ کا ٹوکن"), ticket(state["number"], state["queue_id"]))
     c2.metric(t("Status", "حالت"), status_text(state["state"]))
     c3.metric(t("People ahead", "آپ سے پہلے"), state["ahead"] if state["ahead"] is not None else "—")
+    if counts is not None:
+        serving, completed, behind = st.columns(3)
+        current = counts["current_token"]
+        serving.metric(t("Current token", "موجودہ ٹوکن"),
+                       ticket(current, state["queue_id"]) if current is not None else "—")
+        completed.metric(t("Seen today", "آج معائنہ مکمل"), counts["served_today"])
+        behind.metric(t("People behind you", "آپ کے بعد"), state["behind"] if state["behind"] is not None else "—")
     if state["state"] == "waiting":
         st.caption(t(f"Estimated wait: about {state['estimate']} min. This is not a guarantee.",
                      f"اندازاً انتظار: {state['estimate']} منٹ۔ یہ وقت یقینی نہیں ہے۔"))
@@ -376,14 +413,16 @@ def show_visitor():
 @st.fragment(run_every=5)
 def show_board(queue):
     try:
-        active, waiting = store.board(queue["id"])
+        counts = store.doctor_counts(queue["id"])
     except SQLAlchemyError:
         st.warning(t("Could not refresh the board.", "بورڈ کی معلومات تازہ نہیں ہو سکیں۔"))
         return
-    a, b = st.columns(2)
-    c = catalog_label(queue["counter"])
-    a.metric(t(f"Now at {c}", f"{c} پر موجود ٹوکن"), ticket(active["number"], queue["id"]) if active else "—")
-    b.metric(t("Waiting", "انتظار میں"), len(waiting))
+    a, b, c, d = st.columns(4)
+    current = counts["current_token"]
+    a.metric(t("Current token", "موجودہ ٹوکن"), ticket(current, queue["id"]) if current is not None else "—")
+    b.metric(t("Waiting", "انتظار میں"), counts["waiting"])
+    c.metric(t("With doctor", "ڈاکٹر کے پاس"), counts["with_doctor"])
+    d.metric(t("Seen today", "آج معائنہ مکمل"), counts["served_today"])
     st.caption(t("Refreshes every five seconds. The board never shows names or private codes.",
                  "ہر پانچ سیکنڈ بعد تازہ ہوتا ہے۔ یہاں نام یا نجی کوڈ ظاہر نہیں ہوتے۔"))
 
@@ -405,6 +444,7 @@ def unlock():
     if st.session_state.get("staff_unlocked"):
         if st.button(t("Lock staff counter", "کاؤنٹر بند کریں"), key="staff_lock"):
             st.session_state.staff_unlocked = False
+            st.session_state.pop("staff_receipt", None)
             st.rerun()
         return True
     with st.form("staff_login", clear_on_submit=True):
@@ -436,9 +476,40 @@ def show_staff():
     qe_heading(t("Staff workspace", "عملے کے لیے"), t("Service counter", "سروس کاؤنٹر"),
                t("Call the next person, start service, and close the ticket when done.",
                  "اگلی باری بلائیں، سروس شروع کریں اور مکمل ہونے پر ٹوکن بند کریں۔"))
+    if st.session_state.get("qe_workspace") != "staff":
+        return
     if unlock():
         queue = queue_picker("staff")
         location_card(queue)
+        with st.form("staff_issue_form"):
+            st.markdown("**" + t("Issue a reception token", "استقبالیہ سے ٹوکن جاری کریں") + "**")
+            alias = st.selectbox(t("Sample patient", "فرضی مریض"), queue_store.SAMPLE_ALIASES, index=None,
+                placeholder=t("Choose a fictional patient", "فرضی مریض منتخب کریں"), key="staff_sample_patient")
+            made = st.form_submit_button(t("Generate visitor token", "وزیٹر ٹوکن بنائیں"), type="primary")
+            if made:
+                if not alias:
+                    st.warning(t("Choose a sample patient first.", "پہلے ایک فرضی مریض منتخب کریں۔"))
+                else:
+                    try:
+                        code = store.issue(queue["id"], sample_alias=alias)
+                        st.session_state.staff_receipt = (queue["id"], code)
+                    except QueueError as err:
+                        show_error(err)
+                    except SQLAlchemyError:
+                        st.error(t("The reception token could not be created.", "استقبالیہ ٹوکن نہیں بن سکا۔"))
+        receipt = st.session_state.get("staff_receipt")
+        if receipt and receipt[0] == queue["id"]:
+            try:
+                details = store.track(receipt[1])
+            except SQLAlchemyError:
+                details = None
+            if details:
+                number = ticket(details["number"], queue["id"])
+                st.success(t(f"Created {number} for {details['sample_alias']}.",
+                             f"{details['sample_alias']} کے لیے {number} بنا دیا گیا۔"))
+                st.caption(t("Give this private code only to the visitor. They can enter it in Track an existing token.",
+                             "یہ نجی کوڈ صرف وزیٹر کو دیں۔ وہ موجودہ ٹوکن کی باری دیکھنے والے حصے میں درج کرے۔"))
+                st.code(receipt[1], language=None)
         try:
             active, waiting = store.board(queue["id"])
         except SQLAlchemyError:
@@ -540,7 +611,7 @@ def show_preview(page):
 
 
 page = st.session_state.get("qe_page", "landing")
-if page not in PAGES:
+if page not in PAGES or (page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff"):
     page = "landing"
 st.markdown(
     f'<header class="qe-topline" dir="{"rtl" if urdu else "ltr"}"><strong>{escape(label(page))}</strong>'
@@ -559,13 +630,18 @@ if page == "landing":
     stats[2].metric(t("Sample counters", "نمونہ کاؤنٹرز"), len(counters))
     left, right = st.columns(2)
     with left:
-        panel(t("Plan less, wait virtually", "وقت بچائیں اور دور سے انتظار کریں"),
-              t("Take a token and keep track of your place in line.", "ٹوکن لیں اور قطار میں اپنی جگہ دیکھیں۔"))
-        jump("visitor", t("Get or track a token", "ٹوکن لیں یا باری دیکھیں"), primary=True)
+        panel(t("Patients and visitors", "مریض اور وزیٹر"),
+              t("Get a token or enter the private code reception gave you to see your turn.",
+                "ٹوکن لیں یا اپنی باری دیکھنے کے لیے استقبالیہ کا دیا ہوا نجی کوڈ درج کریں۔"))
+        st.button(t("I’m a visitor", "میں وزیٹر ہوں"), type="primary", icon=":material/person:",
+                  key="qe_choose_visitor", on_click=choose_workspace, args=("visitor",))
     with right:
-        panel(t("See the queue in real time", "قطار کی تازہ حالت دیکھیں"),
-              t("Check the current token and number of people waiting.", "موجودہ ٹوکن اور انتظار کرنے والوں کی تعداد دیکھیں۔"))
-        jump("board")
+        panel(t("Clinic reception", "کلینک کا استقبالیہ"),
+              t("Choose a doctor, issue a visitor token, and call the next person.",
+                "ڈاکٹر منتخب کریں، وزیٹر کا ٹوکن بنائیں اور اگلی باری بلائیں۔"))
+        st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
+                  key="qe_choose_staff", on_click=choose_workspace, args=("staff",))
+    jump("board")
 elif page == "visitor":
     show_visitor()
 elif page == "ticket":
