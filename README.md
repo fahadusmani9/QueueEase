@@ -1,0 +1,22 @@
+# QueueEase
+A first working milestone for the university QueueEase PRD/SRS. A visitor takes a token, tracks it from the same or a second browser, and sees when the single demo counter calls it. Staff can call, start, complete, or mark a missed turn. The public board contains token numbers only. English and Urdu UI labels are available.
+
+## Run with Streamlit
+Use Python 3.10+ (Windows: `py` may be used instead of `python`).
+
+```text
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+Open the Local URL printed by Streamlit. To try the counter, create a local, ignored `.streamlit/secrets.toml` or set an environment variable named `QUEUEEASE_STAFF_PIN` to a private passphrase of at least 12 characters. There is no default passphrase. Open two browser sessions: use the first to join the queue and the second to unlock the counter; call the next token and watch the visitor’s status change. Private codes are shown only on the visitor view, not the public board; treat your code like a ticket.
+
+## Storage and deployment
+The local demonstration uses `queueease.sqlite3`, a server-side file, and serializes updates. For persistent hosting configure `QUEUEEASE_DATABASE_URL` with a dedicated PostgreSQL database and configure the staff passphrase using hosting secrets. SQLite on a cloud instance is not durable. Do not publish or commit passwords, tokens, databases, or real visitor data.
+
+The database adapter is PostgreSQL-capable, but production deployment needs PostgreSQL and real individual staff accounts, authorization, rate limiting, and operational controls. Do not use the shared demo passphrase for real service operations. This is not the whole PRD: appointments, QR check-in, SMS, account registration, administrative setup and multiple operational counters are later milestones. The wait estimate uses a simple fixed service duration, not AI or a guarantee.
+
+## Test
+```text
+python -m unittest discover -s tests -v
+```
