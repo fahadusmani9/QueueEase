@@ -40,7 +40,7 @@ reception_tickets = Table("qe_reception_tickets", metadata,
     Column("token_id", Integer, ForeignKey("tokens.id"), primary_key=True),
     Column("sample_alias", String(32), nullable=False))
 
-CLINIC_FLOW_VERSION = 1
+CLINIC_FLOW_VERSION = 2
 SAMPLE_ALIASES = ("Sample Patient A", "Sample Patient B", "Sample Patient C", "Sample Patient D")
 SAMPLE_DOCTORS = ((1, "Dr. Amina (sample)"), (2, "Dr. Bilal (sample)"),
                   (3, "Dr. Sana (sample)"), (4, "Dr. Hamza (sample)"))
@@ -205,6 +205,17 @@ class QueueStore:
         ).where(tokens.c.queue_id == queue_id)
         with self.engine.connect() as c:
             return dict(c.execute(q).mappings().one())
+
+    def reception_register(self, queue_id):
+        """Return only today’s reception tickets for the selected doctor, without tracking codes."""
+        start, end = self._today_window()
+        q = select(tokens.c.number, tokens.c.state, tokens.c.created_at,
+                   reception_tickets.c.sample_alias).join(
+            reception_tickets, reception_tickets.c.token_id == tokens.c.id).where(
+            tokens.c.queue_id == queue_id, tokens.c.created_at >= start,
+            tokens.c.created_at < end).order_by(tokens.c.number)
+        with self.engine.connect() as c:
+            return [dict(row) for row in c.execute(q).mappings()]
 
     def track(self, code):
         mine = tokens.alias("mine")

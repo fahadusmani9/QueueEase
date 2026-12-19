@@ -1,5 +1,5 @@
 """QueueEase: virtual tokens and a staff counter, in English and Urdu."""
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 from importlib import reload
 import json
@@ -128,14 +128,14 @@ def config(key, default=""):
 
 # Streamlit can retain the imported module and cached DB objects across a deploy.
 # Resolve the current implementation before constructing a fresh catalog resource.
-if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 1:
+if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 2:
     queue_store = reload(queue_store)
 QueueError = queue_store.QueueError
 ticket = queue_store.ticket
 
 
 @st.cache_resource
-def get_clinic_store(url):
+def get_reception_store(url):
     return queue_store.QueueStore(url)
 
 
@@ -192,7 +192,7 @@ db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
-    store = get_clinic_store(db)
+    store = get_reception_store(db)
     catalog = store.catalog()
 except (SQLAlchemyError, ValueError):
     st.error(t("The queue database is unavailable.", "قطار کا ڈیٹا بیس دستیاب نہیں۔"))
@@ -370,6 +370,22 @@ def show_tracking(code):
                datetime.now(ZoneInfo("Asia/Karachi")).strftime("%H:%M:%S PKT"))
 
 
+def tracking_form(key):
+    with st.form(key):
+        lookup = st.text_input(t("Private tracking code", "نجی ٹریکنگ کوڈ"), max_chars=24)
+        if st.form_submit_button(t("Track token", "ٹوکن دیکھیں")):
+            lookup = lookup.strip().upper()
+            try:
+                if re.fullmatch(r"[A-F0-9]{24}", lookup) and store.track(lookup):
+                    st.session_state.current_code = lookup
+                    st.rerun()
+                else:
+                    st.warning(t("Enter the 24-character tracking code shown on your token.",
+                                 "اپنے ٹوکن کا ۲۴ حروف والا ٹریکنگ کوڈ درج کریں۔"))
+            except SQLAlchemyError:
+                st.error(t("Could not look up the token.", "ٹوکن نہیں دیکھا جا سکا۔"))
+
+
 def show_visitor():
     qe_heading(t("Visitor dashboard", "وزیٹر ڈیش بورڈ"), t("Your visit", "آپ کا دورہ"),
                t("Take a digital token or resume tracking with your private code.",
@@ -390,19 +406,7 @@ def show_visitor():
         except SQLAlchemyError:
             st.error(t("Could not issue a token right now.", "اس وقت ٹوکن جاری نہیں ہو سکا۔"))
     with st.expander(t("Track an existing token", "موجودہ ٹوکن کی باری دیکھیں")):
-        with st.form("track_existing"):
-            lookup = st.text_input(t("Private tracking code", "نجی ٹریکنگ کوڈ"), max_chars=24)
-            if st.form_submit_button(t("Track token", "ٹوکن دیکھیں")):
-                lookup = lookup.strip().upper()
-                try:
-                    if re.fullmatch(r"[A-F0-9]{24}", lookup) and store.track(lookup):
-                        st.session_state.current_code = lookup
-                        st.rerun()
-                    else:
-                        st.warning(t("Enter the 24-character tracking code shown on your token.",
-                                     "اپنے ٹوکن کا ۲۴ حروف والا ٹریکنگ کوڈ درج کریں۔"))
-                except SQLAlchemyError:
-                    st.error(t("Could not look up the token.", "ٹوکن نہیں دیکھا جا سکا۔"))
+        tracking_form("track_existing")
     code = st.session_state.get("current_code")
     if code:
         st.caption(t("Save this private tracking code to reopen your token on another device.",
@@ -515,6 +519,71 @@ def staff_action(fn, *args):
         st.error(t("The queue could not be updated.", "قطار کی حالت تبدیل نہیں ہو سکی۔"))
 
 
+def printable_page(title, heading, rows, *, columns=None, note=""):
+    def cell(value):
+        return escape(str(value))
+
+    meta = "".join(f"<dt>{cell(k)}</dt><dd>{cell(v)}</dd>" for k, v in heading)
+    if columns:
+        labels = "".join(f'<th scope="col">{cell(label)}</th>' for label in columns)
+        body = "".join("<tr>" + "".join(f"<td>{cell(v)}</td>" for v in row) + "</tr>" for row in rows)
+        content = f"<table><thead><tr>{labels}</tr></thead><tbody>{body}</tbody></table>"
+    else:
+        content = "<dl>" + "".join(f"<dt>{cell(k)}</dt><dd>{cell(v)}</dd>" for k, v in rows) + "</dl>"
+    return (
+        f'<!doctype html><html lang="{"ur" if urdu else "en"}" dir="{"rtl" if urdu else "ltr"}">'
+        '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<title>{cell(title)}</title><style>'
+        'body{font:16px system-ui,sans-serif;color:#102a2a;max-width:52rem;margin:2rem auto;padding:0 1rem}'
+        'h1{font-size:1.8rem} dt{font-weight:650} dd{margin:0 0 .8rem;overflow-wrap:anywhere}'
+        'table{border-collapse:collapse;width:100%} th,td{text-align:start;padding:.45rem;border:1px solid #758582}'
+        'thead{display:table-header-group} tr{break-inside:avoid} .print-hint{color:#47635f}'
+        '@media print{body{margin:0;padding:0;color:#000}.print-hint{display:none}}'
+        f'</style><h1>{cell(title)}</h1><dl>{meta}</dl>{content}<p>{cell(note)}</p>'
+        f'<p class="print-hint">{cell(t("Press Ctrl+P or use your browser’s Print menu.",
+                                        "پرنٹ کے لیے Ctrl+P دبائیں یا براؤزر کا پرنٹ مینو استعمال کریں۔"))}</p></html>'
+    )
+
+
+def reception_heading(queue):
+    return [(t("Clinic", "کلینک"), catalog_label(queue["organization"])),
+            (t("Branch", "برانچ"), catalog_label(queue["branch"])),
+            (t("Doctor", "ڈاکٹر"), doctor_title(queue))]
+
+
+def show_staff_register(queue):
+    with st.expander(t("Today's reception register", "آج کا استقبالیہ رجسٹر")):
+        st.caption(t("Staff only. Sample reception visits for the selected doctor; no private codes.",
+                     "صرف عملے کے لیے۔ منتخب ڈاکٹر کے فرضی استقبالیہ ٹوکن، بغیر نجی کوڈ کے۔"))
+        try:
+            records = store.reception_register(queue["id"])
+        except SQLAlchemyError:
+            st.warning(t("Could not load the reception register.", "استقبالیہ رجسٹر دستیاب نہیں۔"))
+            return
+        tz = ZoneInfo("Asia/Karachi")
+        day = datetime.now(tz).date().isoformat()
+        columns = [t("Token", "ٹوکن"), t("Sample patient", "فرضی مریض"),
+                   t("Status", "حالت"), t("Issued (PKT)", "اجرا (پاکستانی وقت)")]
+        rows = []
+        for row in records:
+            stamp = row["created_at"]
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            rows.append((ticket(row["number"], queue["id"]), row["sample_alias"], status_text(row["state"]),
+                         stamp.astimezone(tz).strftime("%H:%M")))
+        if not rows:
+            st.info(t("No reception tokens for this doctor today.", "آج اس ڈاکٹر کا کوئی استقبالیہ ٹوکن نہیں۔"))
+        else:
+            st.table([dict(zip(columns, row)) for row in rows])
+            title = t("QueueEase · Reception register", "کیو ایز · استقبالیہ رجسٹر")
+            report = printable_page(title, reception_heading(queue) + [(t("Date (PKT)", "تاریخ"), day)],
+                                    rows, columns=columns,
+                                    note=t("Staff copy. Fictional patients only.", "عملے کی نقل۔ صرف فرضی مریض۔"))
+            st.download_button(t("Download printable register", "پرنٹ کے لیے رجسٹر ڈاؤن لوڈ کریں"),
+                               report, f"queueease-register-{queue['id']}-{day}.html",
+                               mime="text/html", key="qe_print_register", on_click="ignore")
+
+
 def show_staff():
     qe_heading(t("Staff workspace", "عملے کے لیے"), t("Service counter", "سروس کاؤنٹر"),
                t("Call the next person, start service, and close the ticket when done.",
@@ -553,6 +622,16 @@ def show_staff():
                 st.caption(t("Give this private code only to the visitor. They can enter it in Track an existing token.",
                              "یہ نجی کوڈ صرف وزیٹر کو دیں۔ وہ موجودہ ٹوکن کی باری دیکھنے والے حصے میں درج کرے۔"))
                 st.code(receipt[1], language=None)
+                slip = printable_page(
+                    t("QueueEase · Visitor token", "کیو ایز · وزیٹر ٹوکن"), reception_heading(queue),
+                    [(t("Token", "ٹوکن"), number),
+                     (t("Private tracking code", "نجی ٹریکنگ کوڈ"), receipt[1])],
+                    note=t("Open My token in QueueEase and enter this code. Keep the slip private.",
+                           "کیو ایز میں میرا ٹوکن کھول کر یہ کوڈ درج کریں۔ پرچی اپنے پاس رکھیں۔"),
+                )
+                st.download_button(t("Download printable token slip", "پرنٹ کے لیے ٹوکن پرچی ڈاؤن لوڈ کریں"),
+                                   slip, f"queueease-{number}.html", mime="text/html",
+                                   key="qe_print_slip", on_click="ignore")
         try:
             active, waiting = store.board(queue["id"])
         except SQLAlchemyError:
@@ -580,6 +659,7 @@ def show_staff():
         if waiting:
             st.write(t("Next in line", "اگلی باریاں") + ": " +
                      " · ".join(ticket(r["number"], queue["id"]) for r in waiting[:8]))
+        show_staff_register(queue)
 
 
 def show_ticket_page():
@@ -590,7 +670,8 @@ def show_ticket_page():
         panel(t("No token in this session", "اس سیشن میں ٹوکن نہیں ہے"),
               t("Join the queue or recover a token with your private tracking code.",
                 "قطار میں شامل ہوں یا اپنے نجی کوڈ سے پچھلا ٹوکن کھولیں۔"))
-        jump("visitor", primary=True)
+        tracking_form("qe_my_token_lookup")
+        jump("visitor")
         return
     left, right = st.columns([1.7, 1])
     with left:
