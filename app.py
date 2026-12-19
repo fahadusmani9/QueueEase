@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from queue_store import QueueError, QueueStore, ticket
 
-st.set_page_config(page_title="QueueEase | Digital Queue", page_icon="🎟️", layout="wide")
+st.set_page_config(page_title="QueueEase | Digital Queue", page_icon="🎟️", layout="wide", initial_sidebar_state="auto")
 st.markdown("""<style>
 .qe-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;
 grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:1.55rem;align-items:center;
@@ -56,11 +56,57 @@ border-radius:14px;background:#f6fffb;color:#173f35}
 .stApp [data-testid="stMetric"] p,.stApp [data-testid="stMetricValue"]{color:#173f35!important}
 .stApp [data-testid="stMetricValue"]{font-size:clamp(1.28rem,4vw,1.88rem)!important}
 .stApp [data-testid="stMetricValue"]>div{white-space:normal;overflow-wrap:anywhere}
+/* QueueEase prototype workspace: white sidebar, quiet canvas and structured cards. */
+.stApp [data-testid="stMain"]{background:#f4f8f7;color:#183b35}
+.stApp [data-testid="stMainBlockContainer"]{max-width:1210px;padding-top:1.75rem}
+.stApp [data-testid="stHeader"]{background:#f4f8f7}
+.stApp [data-testid="stSidebar"]{background:#fff;border-inline-end:1px solid #d8e6e0;}
+.stApp [data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding-block-start:.35rem}
+.stApp [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,
+.stApp [data-testid="stSidebar"] [data-testid="stRadio"] p,
+.stApp [data-testid="stMain"] [data-testid="stMarkdownContainer"]>p,
+.stApp [data-testid="stMain"] [data-testid="stWidgetLabel"] p{color:#254a40}
+.stApp [data-testid="stMain"] h2,.stApp [data-testid="stMain"] h3{color:#173e34}
+.stApp [data-testid="stMain"] [data-testid="stCaptionContainer"] p{color:#4c655e}
+.stApp [data-testid="stMain"] [data-testid="stExpander"] summary{background:#fff;color:#20483d}
+.stApp [data-testid="stMain"] [data-testid="stExpander"] summary p{color:#20483d}
+.stApp [data-testid="stMain"] [data-testid="stExpander"] details{background:#fff;border-color:#d0e0d8}
+.stApp [data-testid="stMain"] [data-testid="stTextInput"] input{background:white;color:#153e33}
+.stApp [data-testid="stMain"] [data-baseweb="input"]{background:white;border-color:#bed3ca}
+.stApp [data-testid="stMain"] [data-testid="stForm"]{background:#fff;border-color:#cddfd6}
+.stApp [data-testid="stMain"] button[kind="secondary"]{background:#fff;color:#1a493b;border-color:#bdd4c9}
+.stApp [data-testid="stMain"] button[kind="secondary"]:hover{background:#e8f6ef}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button{
+justify-content:flex-start;min-height:2.22rem;background:#fff;color:#2a584a;border:1px solid transparent;border-radius:9px}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button p{color:inherit;font-weight:660}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"]{
+background:#dff3ec!important;color:#075a48!important;border:1px solid #b6dfd0!important}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button[kind="secondary"]:hover{background:#edf8f2}
+.stApp [data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.35rem}
+.qe-brand{display:flex;align-items:center;gap:.58rem;margin:.45rem 0 1rem;color:#173c34;font-weight:810;font-size:1.38rem}
+.qe-brand svg{width:34px;height:34px;flex:none}
+.qe-nav-caption{color:#497264;font-size:.81rem;letter-spacing:.05em;font-weight:770;margin:.6rem 0 .17rem}
+.qe-topline{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;
+background:#fff;border:1px solid #d5e4dd;border-radius:14px;padding:.72rem .95rem;color:#204a3d;margin:0 0 .35rem}
+.qe-demo-tag,.qe-preview-tag{display:inline-flex;padding:.2rem .58rem;border:1px solid #a8ccbe;
+border-radius:30px;background:#e9f7ef;color:#195c49;font-size:.86rem;font-weight:710}
+.qe-surface-head{background:white}
+.qe-panel{padding:.9rem 1.05rem;border:1px solid #c9dbd2;border-radius:16px;background:#fff;color:#22473f;margin:.35rem 0 .6rem}
+.qe-panel h3,.qe-panel p{margin:.35rem 0;padding:0;white-space:normal}
+.qe-panel h3{font-size:1.16rem;line-height:1.3}
+.qe-panel p{color:#3d6458;line-height:1.46}
+.qe-stub{border:1.5px dashed #8db3a4;border-radius:12px;background:#f9fffb;color:#325b50;padding:.75rem .9rem;margin:.25rem 0}
+.qe-stub strong{color:#275849}
+.qe-board-panel{max-width:72rem;margin-inline:auto}
+.qe-ticket{background:linear-gradient(125deg,#103d39,#077d6a);border-color:#0b6154;color:#fff}
+.qe-ticket strong,.qe-ticket p{color:#f4fff8}
+@media(max-width:690px){.stApp [data-testid="stMainBlockContainer"]{padding-top:1.35rem}}
 @media(max-width:690px){.qe-hero{grid-template-columns:1fr;gap:.8rem}.qe-journey{gap:0}
 .qe-journey-row{padding:.39rem}.qe-ticket{grid-template-columns:1fr auto}.qe-state{max-width:8rem}}
 </style>""", unsafe_allow_html=True)
 
-lang = st.radio("Language / زبان", ("English", "اردو"), horizontal=True, label_visibility="collapsed")
+with st.sidebar:
+    lang = st.radio("Language / زبان", ("English", "اردو"), horizontal=True, key="qe_language")
 urdu = lang == "اردو"
 
 
@@ -122,12 +168,14 @@ journey = "".join(
     f'<div class="qe-journey-row"><span class="qe-step" aria-hidden="true">{i:02}</span>'
     f'<span>{escape(label)}</span></div>' for i, label in enumerate(steps, 1)
 )
-st.markdown(
-    f'<section class="qe-hero" dir="{"rtl" if urdu else "ltr"}"><div>'
-    f'<div class="kicker">{t("DIGITAL SERVICE QUEUE · DEMO", "ڈیجیٹل قطار · نمونہ")}</div>'
-    f'<h1>QueueEase</h1><p>{t("Wait virtually. Go to the counter when it’s your turn.", "دور سے اپنی باری دیکھیں اور وقت پر کاؤنٹر پر جائیں۔")}</p></div>'
-    f'<div class="qe-journey">{journey}</div></section>', unsafe_allow_html=True,
-)
+def show_landing_hero():
+    st.markdown(
+        f'<section class="qe-hero" dir="{"rtl" if urdu else "ltr"}"><div>'
+        f'<div class="kicker">{t("DIGITAL SERVICE QUEUE · DEMO", "ڈیجیٹل قطار · نمونہ")}</div>'
+        f'<h1>QueueEase</h1><p>{t("Wait virtually. Go to the counter when it’s your turn.", "دور سے اپنی باری دیکھیں اور وقت پر کاؤنٹر پر جائیں۔")}</p></div>'
+        f'<div class="qe-journey">{journey}</div></section>', unsafe_allow_html=True,
+    )
+
 db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
@@ -137,21 +185,72 @@ except (SQLAlchemyError, ValueError):
     st.error(t("The queue database is unavailable.", "قطار کا ڈیٹا بیس دستیاب نہیں۔"))
     st.stop()
 
-if store.sqlite:
-    st.info(t("Demo only · One fictional service center. Do not enter real personal information.",
-              "صرف نمونہ · ایک فرضی سروس سینٹر۔ اصل ذاتی معلومات درج نہ کریں۔"))
-st.markdown(
-    f'<div class="qe-location" dir="{"rtl" if urdu else "ltr"}">'
-    f'<strong>{t("QueueEase Demo Center", "کیو ایز نمونہ سینٹر")}</strong>'
-    f'<div>{t("Main Branch · General enquiries · Counter 1", "مرکزی برانچ · عمومی معلومات · کاؤنٹر ۱")}</div></div>',
-    unsafe_allow_html=True,
-)
+PAGES = {
+    "landing": ("Welcome", "خوش آمدید", ":material/home:"),
+    "visitor": ("Visitor dashboard", "وزیٹر ڈیش بورڈ", ":material/dashboard:"),
+    "ticket": ("My token", "میرا ٹوکن", ":material/confirmation_number:"),
+    "board": ("Live queue board", "قطار کا لائیو بورڈ", ":material/monitor:"),
+    "appointments": ("Appointments", "ملاقاتیں", ":material/calendar_month:"),
+    "notifications": ("Notifications", "اطلاعات", ":material/notifications:"),
+    "profile": ("My profile", "میری پروفائل", ":material/person:"),
+    "signin": ("Sign in", "لاگ اِن", ":material/login:"),
+    "register": ("Create account", "اکاؤنٹ بنائیں", ":material/person_add:"),
+    "staff": ("Staff counter", "عملے کا کاؤنٹر", ":material/support_agent:"),
+    "admin": ("Administration", "انتظامیہ", ":material/admin_panel_settings:"),
+    "booking": ("Book appointment", "ملاقات کا وقت لیں", ":material/event_available:"),
+}
+BRAND = '''<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#00796e"/>
+<circle cx="17" cy="17" r="9" stroke="white" fill="none" stroke-width="4"/>
+<path d="M20 20l8 8" stroke="#91f6d1" stroke-width="4" stroke-linecap="round"/></svg>'''
 
-visitor, display, staff = st.tabs([
-    t("Get or track a token", "ٹوکن لیں یا باری دیکھیں"),
-    t("Live queue board", "قطار کا لائیو بورڈ"),
-    t("Staff counter", "عملے کا کاؤنٹر"),
-])
+
+def label(page):
+    return t(*PAGES[page][:2])
+
+
+def go(page):
+    st.session_state.qe_page = page
+
+
+def nav_button(page):
+    st.button(label(page), icon=PAGES[page][2], on_click=go, args=(page,),
+              key=f"qe_nav_{page}", use_container_width=True,
+              type="primary" if st.session_state.get("qe_page", "landing") == page else "secondary")
+
+
+with st.sidebar:
+    st.markdown(f'<div class="qe-brand">{BRAND}<span>QueueEase</span></div>', unsafe_allow_html=True)
+    for title, pages in (
+        (t("WORKSPACE", "کام کی جگہ"), ("landing", "visitor", "ticket", "board")),
+        (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
+        (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
+        (t("OPERATIONS", "عملی امور"), ("staff", "admin")),
+    ):
+        st.markdown(f'<div class="qe-nav-caption">{escape(title)}</div>', unsafe_allow_html=True)
+        for item in pages:
+            nav_button(item)
+
+
+def panel(title, desc, preview=False):
+    badge = f'<span class="qe-preview-tag">{t("Design preview", "ڈیزائن کا نمونہ")}</span>' if preview else ""
+    st.markdown(
+        f'<section class="qe-panel" dir="{"rtl" if urdu else "ltr"}">{badge}'
+        f'<h3>{escape(title)}</h3><p>{escape(desc)}</p></section>', unsafe_allow_html=True,
+    )
+
+
+def jump(page, caption=None, key=None, primary=False):
+    st.button(caption or label(page), on_click=go, args=(page,), icon=PAGES[page][2],
+              key=key or f"qe_jump_{page}", type="primary" if primary else "secondary")
+
+
+def location_card():
+    st.markdown(
+        f'<div class="qe-location" dir="{"rtl" if urdu else "ltr"}">'
+        f'<strong>{t("QueueEase Demo Center", "کیو ایز نمونہ سینٹر")}</strong>'
+        f'<div>{t("Main Branch · General enquiries · Counter 1", "مرکزی برانچ · عمومی معلومات · کاؤنٹر ۱")}</div></div>',
+        unsafe_allow_html=True,
+    )
 
 
 @st.fragment(run_every=5)
@@ -190,10 +289,11 @@ def show_tracking(code):
                datetime.now(ZoneInfo("Asia/Karachi")).strftime("%H:%M:%S PKT"))
 
 
-with visitor:
+def show_visitor():
     qe_heading(t("Visitor dashboard", "وزیٹر ڈیش بورڈ"), t("Your visit", "آپ کا دورہ"),
                t("Take a digital token or resume tracking with your private code.",
                  "ڈیجیٹل ٹوکن لیں یا اپنے نجی کوڈ سے باری دوبارہ دیکھیں۔"))
+    location_card()
     if st.button(t("Join the queue", "قطار میں شامل ہوں"), type="primary", key="join_token"):
         try:
             old_code = st.session_state.get("current_code")
@@ -227,6 +327,7 @@ with visitor:
                      "دوسرے آلے پر اپنا ٹوکن کھولنے کے لیے یہ نجی کوڈ محفوظ کریں۔"))
         st.code(code, language=None)
         show_tracking(code)
+        jump("ticket", t("Open my ticket", "اپنا ٹوکن کھولیں"), key="qe_visit_ticket")
 
 
 @st.fragment(run_every=5)
@@ -243,8 +344,10 @@ def show_board():
                  "ہر پانچ سیکنڈ بعد تازہ ہوتا ہے۔ یہاں نام یا نجی کوڈ ظاہر نہیں ہوتے۔"))
 
 
-with display:
-    st.subheader(t("Public queue board", "عوامی قطار بورڈ"))
+def show_public_display():
+    qe_heading(t("Public display", "عوامی سکرین"), t("Live queue board", "قطار کا لائیو بورڈ"),
+               t("See the current token and the number of people waiting.", "موجودہ ٹوکن اور انتظار کرنے والوں کی تعداد دیکھیں۔"))
+    location_card()
     show_board()
 
 
@@ -284,7 +387,7 @@ def staff_action(fn, *args):
         st.error(t("The queue could not be updated.", "قطار کی حالت تبدیل نہیں ہو سکی۔"))
 
 
-with staff:
+def show_staff():
     qe_heading(t("Staff workspace", "عملے کے لیے"), t("Counter 1", "کاؤنٹر ۱"),
                t("Call the next person, start service, and close the ticket when done.",
                  "اگلی باری بلائیں، سروس شروع کریں اور مکمل ہونے پر ٹوکن بند کریں۔"))
@@ -316,3 +419,109 @@ with staff:
         if waiting:
             st.write(t("Next in line", "اگلی باریاں") + ": " +
                      " · ".join(ticket(r["number"]) for r in waiting[:8]))
+
+
+def show_ticket_page():
+    qe_heading(t("Visitor workspace", "وزیٹر کے لیے"), t("My token", "میرا ٹوکن"),
+               t("Keep this ticket handy until your visit ends.", "اپنا دورہ مکمل ہونے تک یہ ٹوکن پاس رکھیں۔"))
+    code = st.session_state.get("current_code")
+    if not code:
+        panel(t("No token in this session", "اس سیشن میں ٹوکن نہیں ہے"),
+              t("Join the queue or recover a token with your private tracking code.",
+                "قطار میں شامل ہوں یا اپنے نجی کوڈ سے پچھلا ٹوکن کھولیں۔"))
+        jump("visitor", primary=True)
+        return
+    left, right = st.columns([1.7, 1])
+    with left:
+        show_tracking(code)
+    with right:
+        st.caption(t("Private tracking code", "نجی ٹریکنگ کوڈ"))
+        st.code(code, language=None)
+        st.markdown(
+            f'<div class="qe-stub" dir="{"rtl" if urdu else "ltr"}"><strong>{t("QR check-in", "کیو آر چیک اِن")}</strong>'
+            f'<br>{t("Not enabled in this demo. Use the tracking code to reopen your token.", "اس نمونے میں دستیاب نہیں۔ ٹوکن کھولنے کے لیے ٹریکنگ کوڈ استعمال کریں۔")}</div>',
+            unsafe_allow_html=True,
+        )
+
+
+def show_preview(page):
+    plans = {
+        "signin": (t("Account access", "اکاؤنٹ تک رسائی"),
+            t("Visitor accounts are not enabled. This demo does not collect passwords.",
+              "وزیٹر اکاؤنٹس فعال نہیں ہیں۔ یہ نمونہ پاس ورڈ نہیں لیتا۔"),
+            [(t("Continue as a guest", "مہمان کے طور پر جاری رکھیں"),
+              t("Take and track a token without signing in.", "لاگ اِن کے بغیر ٹوکن لیں اور اپنی باری دیکھیں۔"))]),
+        "register": (t("Account access", "اکاؤنٹ تک رسائی"),
+            t("Registration is a design preview. No account or personal record is created.",
+              "رجسٹریشن صرف ڈیزائن کا نمونہ ہے۔ کوئی اکاؤنٹ یا ذاتی ریکارڈ نہیں بنتا۔"),
+            [(t("Guest access is available", "مہمان رسائی دستیاب ہے"),
+              t("You can use the visitor dashboard without sharing contact details.", "رابطے کی معلومات دیے بغیر وزیٹر ڈیش بورڈ استعمال کریں۔"))]),
+        "appointments": (t("Plan a visit", "دورے کی منصوبہ بندی"),
+            t("Appointment booking is not enabled in this demo.", "اس نمونے میں ملاقات بک نہیں ہو سکتی۔"),
+            [(t("Upcoming appointments", "آنے والی ملاقاتیں"),
+              t("No appointment data is collected or displayed in this preview.", "اس نمونے میں ملاقات کا ڈیٹا نہیں لیا یا دکھایا جاتا۔"))]),
+        "booking": (t("Plan a visit", "دورے کی منصوبہ بندی"),
+            t("This is the proposed booking screen. It cannot reserve a time slot.", "یہ مجوزہ بکنگ سکرین ہے۔ وقت محفوظ نہیں ہو سکتا۔"),
+            [(t("Choose a service and date", "سروس اور تاریخ منتخب کریں"),
+              t("Available slots will appear here once scheduling is connected.", "شیڈولنگ فعال ہونے پر دستیاب اوقات یہاں دکھائی دیں گے۔"))]),
+        "notifications": (t("Visitor workspace", "وزیٹر کے لیے"),
+            t("This preview does not send SMS or push notifications.", "یہ نمونہ ایس ایم ایس یا پش اطلاع نہیں بھیجتا۔"),
+            [(t("See live turn updates", "اپنی باری کی تازہ معلومات دیکھیں"),
+              t("Open your ticket to check if the counter has called you.", "کاؤنٹر کے بلانے کا حال دیکھنے کے لیے اپنا ٹوکن کھولیں۔"))]),
+        "profile": (t("Visitor workspace", "وزیٹر کے لیے"),
+            t("Profile editing is not enabled. No name, phone number or email is stored by this screen.",
+              "پروفائل کی تبدیلی دستیاب نہیں۔ یہ سکرین نام، فون یا ای میل محفوظ نہیں کرتی۔"),
+            [(t("Language", "زبان"), t("Use the sidebar to switch between English and Urdu.", "انگریزی یا اردو کے لیے سائیڈ بار استعمال کریں۔"))]),
+        "admin": (t("Operations", "عملی امور"),
+            t("Administration is not enabled. The demo runs one fictional branch and counter.",
+              "انتظامیہ دستیاب نہیں۔ نمونہ ایک فرضی برانچ اور کاؤنٹر پر چلتا ہے۔"),
+            [(t("Branches and services", "برانچیں اور خدمات"), t("Configuration is planned, not connected.", "ترتیبات منصوبے میں ہیں، ابھی دستیاب نہیں۔")),
+             (t("Counters and reports", "کاؤنٹر اور رپورٹس"), t("No administrative actions or sample statistics are shown.", "انتظامی کاروائی یا فرضی اعداد نہیں دکھائے جاتے۔"))]),
+    }
+    kicker, desc, cards = plans[page]
+    qe_heading(kicker, label(page), desc)
+    for title, detail in cards:
+        panel(title, detail, preview=True)
+    if page == "appointments":
+        jump("booking", t("View booking design", "بکنگ ڈیزائن دیکھیں"))
+    elif page == "notifications":
+        jump("ticket", primary=True)
+    elif page == "admin":
+        jump("staff")
+    else:
+        jump("visitor", primary=True)
+
+
+page = st.session_state.get("qe_page", "landing")
+if page not in PAGES:
+    page = "landing"
+st.markdown(
+    f'<header class="qe-topline" dir="{"rtl" if urdu else "ltr"}"><strong>{escape(label(page))}</strong>'
+    f'<span class="qe-demo-tag">{t("University demo", "یونیورسٹی نمونہ")}</span></header>',
+    unsafe_allow_html=True,
+)
+if store.sqlite:
+    st.caption(t("One fictional service center. Do not enter personal information.",
+                 "ایک فرضی سروس سینٹر۔ ذاتی معلومات درج نہ کریں۔"))
+if page == "landing":
+    show_landing_hero()
+    location_card()
+    left, right = st.columns(2)
+    with left:
+        panel(t("Plan less, wait virtually", "وقت بچائیں اور دور سے انتظار کریں"),
+              t("Take a token and keep track of your place in line.", "ٹوکن لیں اور قطار میں اپنی جگہ دیکھیں۔"))
+        jump("visitor", t("Get or track a token", "ٹوکن لیں یا باری دیکھیں"), primary=True)
+    with right:
+        panel(t("See the queue in real time", "قطار کی تازہ حالت دیکھیں"),
+              t("Check the current token and number of people waiting.", "موجودہ ٹوکن اور انتظار کرنے والوں کی تعداد دیکھیں۔"))
+        jump("board")
+elif page == "visitor":
+    show_visitor()
+elif page == "ticket":
+    show_ticket_page()
+elif page == "board":
+    show_public_display()
+elif page == "staff":
+    show_staff()
+else:
+    show_preview(page)
