@@ -2,6 +2,7 @@
 from datetime import datetime
 from html import escape
 from importlib import reload
+import json
 import os
 from pathlib import Path
 import re
@@ -202,6 +203,7 @@ PAGES = {
     "visitor": ("Visitor dashboard", "وزیٹر ڈیش بورڈ", ":material/dashboard:"),
     "ticket": ("My token", "میرا ٹوکن", ":material/confirmation_number:"),
     "board": ("Live queue board", "قطار کا لائیو بورڈ", ":material/monitor:"),
+    "practice": ("Practice clinic", "پریکٹس کلینک", ":material/science:"),
     "appointments": ("Appointments", "ملاقاتیں", ":material/calendar_month:"),
     "notifications": ("Notifications", "اطلاعات", ":material/notifications:"),
     "profile": ("My profile", "میری پروفائل", ":material/person:"),
@@ -243,10 +245,10 @@ with st.sidebar:
     st.markdown(f'<div class="qe-brand">{BRAND}<span>QueueEase</span></div>', unsafe_allow_html=True)
     workspace = st.session_state.get("qe_workspace", "visitor")
     if workspace == "staff":
-        groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), ("landing", "staff", "board", "admin")),)
+        groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), ("landing", "staff", "board", "practice", "admin")),)
     else:
         groups = (
-            (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "board")),
+            (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "board", "practice")),
             (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
             (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
         )
@@ -433,6 +435,47 @@ def show_public_display():
     queue = queue_picker("board")
     location_card(queue)
     show_board(queue)
+
+
+def show_practice_clinic():
+    qe_heading(t("Sample data", "نمونہ ڈیٹا"), label("practice"),
+               t("Explore a fictional clinic day and see how a visitor's position is displayed.",
+                 "فرضی کلینک کا ایک دن دیکھیں اور سمجھیں کہ وزیٹر کو اپنی باری کیسے نظر آتی ہے۔"))
+    st.info(t("Practice only. These sample tokens are separate from the live queue.",
+              "یہ صرف مشق ہے۔ یہ نمونہ ٹوکن اصل قطار سے الگ ہیں۔"))
+    fixture = Path(__file__).resolve().parent / "tests" / "fixtures" / "fictional_clinic_day.json"
+    try:
+        queues = json.loads(fixture.read_text(encoding="utf-8"))["queues"]
+    except (OSError, ValueError, KeyError):
+        st.warning(t("Practice data could not be loaded.", "پریکٹس ڈیٹا دستیاب نہیں۔"))
+        return
+    by_id = {item["queue_id"]: item for item in queues}
+    selected = st.selectbox(
+        t("Sample doctor", "نمونہ ڈاکٹر"), list(by_id), key="qe_practice_doctor",
+        format_func=lambda qid: f"{doctor_title(by_id[qid])} · {catalog_label(by_id[qid]['branch'])}",
+    )
+    visits = by_id[selected]["visits"]
+    def sample_token(position):
+        return f"DEMO-{selected}-{position:03d}"
+
+    waiting = [idx for idx, visit in enumerate(visits, 1) if visit["state"] == "waiting"]
+    serving = [idx for idx, visit in enumerate(visits, 1) if visit["state"] == "serving"]
+    completed = sum(visit["state"] == "completed" for visit in visits)
+    a, b, c, d = st.columns(4)
+    a.metric(t("Current token", "موجودہ ٹوکن"), sample_token(serving[0]) if serving else "—")
+    b.metric(t("Waiting", "انتظار میں"), len(waiting))
+    c.metric(t("With doctor", "ڈاکٹر کے پاس"), len(serving))
+    d.metric(t("Seen today", "آج معائنہ مکمل"), completed)
+    if waiting:
+        st.subheader(t("Try visitor tracking", "وزیٹر ٹریکنگ آزمائیں"))
+        chosen = st.selectbox(t("Sample waiting token", "نمونہ منتظر ٹوکن"), waiting,
+                              key=f"qe_practice_ticket_{selected}", format_func=sample_token)
+        ahead = waiting.index(chosen)
+        left, right = st.columns(2)
+        left.metric(t("People ahead", "آپ سے آگے"), ahead)
+        right.metric(t("People behind you", "آپ کے پیچھے"), len(waiting) - ahead - 1)
+    else:
+        st.caption(t("This sample doctor has no waiting tokens.", "اس نمونہ ڈاکٹر کی قطار میں کوئی منتظر ٹوکن نہیں۔"))
 
 
 def unlock():
@@ -642,12 +685,15 @@ if page == "landing":
         st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
                   key="qe_choose_staff", on_click=choose_workspace, args=("staff",))
     jump("board")
+    jump("practice", t("Try the practice clinic", "پریکٹس کلینک آزمائیں"))
 elif page == "visitor":
     show_visitor()
 elif page == "ticket":
     show_ticket_page()
 elif page == "board":
     show_public_display()
+elif page == "practice":
+    show_practice_clinic()
 elif page == "staff":
     show_staff()
 else:

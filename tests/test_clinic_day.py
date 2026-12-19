@@ -65,3 +65,25 @@ class FictionalClinicDayTests(unittest.TestCase):
             self.assertEqual((metrics["Your token"], metrics["People ahead"], metrics["People behind you"]),
                              ("QE04-002", "0", "1"))
             self.assertTrue(any("Sample Patient B" in m.value for m in ui.success))
+
+    def test_practice_screen_keeps_its_sample_tickets_out_of_app_database(self):
+        live_url = "sqlite:///" + str(Path(self.temp.name) / "empty-app.sqlite3")
+        with patch.dict(os.environ, {"QUEUEEASE_DATABASE_URL": live_url}):
+            ui = AppTest.from_file(str(ROOT / "app.py")).run()
+            ui.button(key="qe_jump_practice").click().run()
+            self.assertFalse(ui.exception)
+            metrics = {m.label: m.value for m in ui.metric}
+            self.assertEqual((metrics["Current token"], metrics["Waiting"], metrics["With doctor"],
+                              metrics["Seen today"]), ("DEMO-1-003", "1", "1", "2"))
+            ui.selectbox(key="qe_practice_doctor").set_value(4).run()
+            ui.selectbox(key="qe_practice_ticket_4").set_value(3).run()
+            metrics = {m.label: m.value for m in ui.metric}
+            self.assertEqual((metrics["Current token"], metrics["People ahead"],
+                              metrics["People behind you"]), ("DEMO-4-001", "1", "0"))
+            ui.selectbox(key="qe_practice_doctor").set_value(2).run()
+            self.assertFalse(ui.exception)
+            self.assertFalse(any(m.label == "People ahead" for m in ui.metric))
+            ui.button(key="qe_nav_board").click().run()
+            metrics = {m.label: m.value for m in ui.metric}
+            self.assertEqual(metrics, {"Current token": "—", "Waiting": "0",
+                                       "With doctor": "0", "Seen today": "0"})
