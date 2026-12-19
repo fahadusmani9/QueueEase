@@ -1,6 +1,7 @@
 """QueueEase: virtual tokens and a staff counter, in English and Urdu."""
 from datetime import datetime
 from html import escape
+from importlib import reload
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
 
-from queue_store import QueueError, QueueStore, ticket
+import queue_store
 
 st.set_page_config(page_title="QueueEase | Digital Queue", page_icon="🎟️", layout="wide", initial_sidebar_state="auto")
 st.markdown("""<style>
@@ -124,9 +125,17 @@ def config(key, default=""):
         return default
 
 
+# Streamlit can retain the imported module and cached DB objects across a deploy.
+# Resolve the current implementation before constructing a fresh catalog resource.
+if not hasattr(queue_store.QueueStore, "catalog"):
+    queue_store = reload(queue_store)
+QueueError = queue_store.QueueError
+ticket = queue_store.ticket
+
+
 @st.cache_resource
-def get_store(url):
-    return QueueStore(url)
+def get_catalog_store(url):
+    return queue_store.QueueStore(url)
 
 
 def status_text(s):
@@ -181,7 +190,7 @@ db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
-    store = get_store(db)
+    store = get_catalog_store(db)
     catalog = store.catalog()
 except (SQLAlchemyError, ValueError):
     st.error(t("The queue database is unavailable.", "قطار کا ڈیٹا بیس دستیاب نہیں۔"))
