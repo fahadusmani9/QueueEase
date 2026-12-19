@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{margin:2px 4px 4px;font:16px system-ui,sans-serif;color:#19395d}
+  button{font:inherit;background:#174b90;color:white;border:0;border-radius:10px;padding:.65rem .95rem;font-weight:700;cursor:pointer}
+  button:focus-visible{outline:2px solid #2b5893;outline-offset:3px}
+  p{margin:.5rem 0 .1rem;font-size:.96rem}
+</style>
+<button id="ask" type="button">Use my approximate location</button>
+<p id="status" aria-live="polite">Location is used only after you allow it.</p>
+<script>
+const choices = {
+  en: ['Use my approximate location','Location is used only after you allow it.',
+       'Finding your location…','Location received.','Location is unavailable or blocked. Use city search instead.'],
+  ur: ['اپنی اندازاً لوکیشن استعمال کریں','لوکیشن صرف آپ کی اجازت کے بعد استعمال ہوتی ہے۔',
+       'لوکیشن مل رہی ہے…','لوکیشن مل گئی۔','لوکیشن دستیاب نہیں۔ اس کے بجائے شہر تلاش کریں۔']
+};
+let words = choices.en;
+function send(type, fields={}) {
+  window.parent.postMessage({isStreamlitMessage:true,type,...fields}, '*');
+}
+function resize() {
+  send('streamlit:setFrameHeight', {height:Math.ceil(document.body.getBoundingClientRect().height)+12});
+}
+const button=document.getElementById('ask'), status=document.getElementById('status');
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.data?.type !== 'streamlit:render') return;
+  const lang=event.data.args?.lang==='ur'?'ur':'en';
+  words=choices[lang];
+  document.documentElement.lang=lang;
+  document.documentElement.dir=lang==='ur'?'rtl':'ltr';
+  button.textContent=words[0];
+  if (!status.dataset.used) status.textContent=words[1];
+  resize();
+});
+button.addEventListener('click', () => {
+  status.dataset.used='1';
+  if (!navigator.geolocation) {status.textContent=words[4]; resize(); return;}
+  button.disabled=true;
+  status.textContent=words[2]; resize();
+  navigator.geolocation.getCurrentPosition(({coords}) => {
+    const lat=Number(coords.latitude.toFixed(2)), lon=Number(coords.longitude.toFixed(2));
+    send('streamlit:setComponentValue',{value:{lat,lon},dataType:'json'});
+    status.textContent=words[3]; button.disabled=false; resize();
+  }, () => {status.textContent=words[4]; button.disabled=false; resize();},
+  {enableHighAccuracy:false, maximumAge:120000, timeout:10000});
+});
+send('streamlit:componentReady',{apiVersion:1});
+resize();
+</script></html>

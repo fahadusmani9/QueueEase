@@ -14,6 +14,7 @@ import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
 
 import queue_store
+from clinic_view import show_clinic_directory
 
 st.set_page_config(page_title="QueueEase | Digital Queue", page_icon="🎟️", layout="wide", initial_sidebar_state="auto")
 st.markdown("""<style>
@@ -131,6 +132,7 @@ background:radial-gradient(ellipse at 94% 0%,#dbeafc 0%,transparent 36rem),linea
 .st-key-qe_card_visit,.st-key-qe_view_visitor{--qe-accent:#174b90;--qe-paper:#e3efff;--qe-ink:#18395d;--qe-edge:#a9c5eb}
 .st-key-qe_card_ticket,.st-key-qe_view_ticket{--qe-accent:#574190;--qe-paper:#f0eaff;--qe-ink:#402c6a;--qe-edge:#c9b9e9}
 .st-key-qe_card_practice,.st-key-qe_view_practice{--qe-accent:#136456;--qe-paper:#ddf5ed;--qe-ink:#124e45;--qe-edge:#9dcfbe}
+.st-key-qe_view_clinics{--qe-accent:#16616d;--qe-paper:#dff4f7;--qe-ink:#133d52;--qe-edge:#a6d3dc}
 .st-key-qe_view_board{--qe-accent:#85500f;--qe-paper:#fff2d9;--qe-ink:#563607;--qe-edge:#e4c284}
 .st-key-qe_view_staff,.st-key-qe_view_admin{--qe-accent:#823e5f;--qe-paper:#fae9f1;--qe-ink:#622d49;--qe-edge:#dab2c8}
 .st-key-qe_welcome_actions :is(.st-key-qe_card_visit,.st-key-qe_card_ticket,.st-key-qe_card_practice){
@@ -272,6 +274,7 @@ PAGES = {
     "visitor": ("Visitor dashboard", "وزیٹر ڈیش بورڈ", ":material/dashboard:"),
     "ticket": ("My token", "میرا ٹوکن", ":material/confirmation_number:"),
     "board": ("Live queue board", "قطار کا لائیو بورڈ", ":material/monitor:"),
+    "clinics": ("Find a clinic", "کلینک تلاش کریں", ":material/location_on:"),
     "practice": ("Practice clinic", "پریکٹس کلینک", ":material/science:"),
     "appointments": ("Appointments", "ملاقاتیں", ":material/calendar_month:"),
     "notifications": ("Notifications", "اطلاعات", ":material/notifications:"),
@@ -328,7 +331,7 @@ with st.sidebar:
         groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), staff_pages),)
     else:
         groups = (
-            (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "board", "practice")),
+            (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "clinics", "board", "practice")),
             (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
             (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
         )
@@ -1003,6 +1006,7 @@ if page == "landing":
                        "فرضی ٹوکن بنائیں اور اس کی باری دیکھیں۔ اصلی معلومات نہیں۔"))
             st.button(t("Try the practice clinic", "پریکٹس کلینک آزمائیں"), icon=":material/science:",
                       key="qe_jump_practice", on_click=go, args=("practice",), use_container_width=True)
+    jump("clinics", t("Find a clinic near me", "قریبی کلینک تلاش کریں"))
     jump("board")
     branches = {q["branch"] for q in catalog}
     counters = {(q["branch"], q["counter"]) for q in catalog}
@@ -1020,6 +1024,8 @@ else:
             show_public_display()
         elif page == "practice":
             show_practice_clinic()
+        elif page == "clinics":
+            show_clinic_directory(t, urdu=urdu, heading=qe_heading)
         elif page == "staff":
             show_staff()
         else:
