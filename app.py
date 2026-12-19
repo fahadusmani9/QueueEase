@@ -441,6 +441,54 @@ def show_public_display():
     show_board(queue)
 
 
+PRACTICE_CONTACTS = {
+    "Sample Patient A": ("0000-0000001", "00000-0000001-0"),
+    "Sample Patient B": ("0000-0000002", "00000-0000002-0"),
+}
+
+
+def practice_receipt(doctor, selected, baseline):
+    """Issue a pretend ticket in this browser session; never access the queue store."""
+    additions = dict(st.session_state.get("qe_practice_additions", {}))
+    with st.expander(t("Practice reception: issue a sample token", "پریکٹس استقبالیہ: نمونہ ٹوکن بنائیں")):
+        st.caption(t("Select a matching set of fictional details. A or B each ends in 1 or 2.",
+                     "ایک ہی فرضی مریض کی تفصیلات چنیں۔ پہلے مریض کے نمبر میں ۱ اور دوسرے میں ۲ ہے۔"))
+        with st.form("qe_practice_reception"):
+            name = st.selectbox(t("Sample patient name", "فرضی مریض کا نام"), tuple(PRACTICE_CONTACTS),
+                                key="qe_practice_name")
+            phone = st.selectbox(t("Sample phone", "فرضی فون نمبر"),
+                                 [phone for phone, _ in PRACTICE_CONTACTS.values()], key="qe_practice_phone")
+            cnic = st.selectbox(t("Sample CNIC", "فرضی شناختی کارڈ نمبر"),
+                                [cnic for _, cnic in PRACTICE_CONTACTS.values()], key="qe_practice_cnic")
+            submit = st.form_submit_button(t("Generate practice token", "پریکٹس ٹوکن بنائیں"), type="primary")
+        if submit:
+            if PRACTICE_CONTACTS[name] != (phone, cnic):
+                st.warning(t("Choose matching sample details. No token was created.",
+                             "ایک ہی فرضی مریض کی تفصیلات منتخب کریں۔ کوئی ٹوکن نہیں بنا۔"))
+            elif additions.get(selected, 0) >= 20:
+                st.info(t("You’ve reached 20 practice tokens for this doctor in this session.",
+                          "اس سیشن میں اس ڈاکٹر کے ۲۰ پریکٹس ٹوکن بن چکے ہیں۔"))
+            else:
+                additions[selected] = additions.get(selected, 0) + 1
+                st.session_state.qe_practice_additions = additions
+        extra = additions.get(selected, 0)
+        if extra and (not submit or PRACTICE_CONTACTS[name] == (phone, cnic)):
+            number = f"DEMO-{selected}-{baseline + extra:03d}"
+            st.success(t(f"Latest practice token: {number}", f"تازہ پریکٹس ٹوکن: {number}"))
+            slip = printable_page(
+                t("QueueEase · Practice token", "کیو ایز · پریکٹس ٹوکن"),
+                [(t("Doctor", "ڈاکٹر"), doctor_title(doctor)),
+                 (t("Branch", "برانچ"), catalog_label(doctor["branch"]))],
+                [(t("Practice token", "پریکٹس ٹوکن"), number)],
+                note=t("Practice only. Not valid in the live queue. See your position under Try visitor tracking in this session.",
+                       "صرف مشق کے لیے۔ اصل قطار میں قابل استعمال نہیں۔ اسی سیشن میں وزیٹر ٹریکنگ سے اپنی باری دیکھیں۔"),
+            )
+            st.download_button(t("Download practice slip", "پریکٹس پرچی ڈاؤن لوڈ کریں"),
+                               slip, f"queueease-{number}.html", mime="text/html",
+                               key="qe_practice_print", on_click="ignore")
+    return additions.get(selected, 0)
+
+
 def show_practice_clinic():
     qe_heading(t("Sample data", "نمونہ ڈیٹا"), label("practice"),
                t("Explore a fictional clinic day and see how a visitor's position is displayed.",
@@ -459,10 +507,13 @@ def show_practice_clinic():
         format_func=lambda qid: f"{doctor_title(by_id[qid])} · {catalog_label(by_id[qid]['branch'])}",
     )
     visits = by_id[selected]["visits"]
+    extra = practice_receipt(by_id[selected], selected, len(visits))
+
     def sample_token(position):
         return f"DEMO-{selected}-{position:03d}"
 
     waiting = [idx for idx, visit in enumerate(visits, 1) if visit["state"] == "waiting"]
+    waiting.extend(range(len(visits) + 1, len(visits) + extra + 1))
     serving = [idx for idx, visit in enumerate(visits, 1) if visit["state"] == "serving"]
     completed = sum(visit["state"] == "completed" for visit in visits)
     a, b, c, d = st.columns(4)
