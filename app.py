@@ -310,6 +310,41 @@ background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b
   .qe-hero,.qe-surface-head{padding:1rem}
   .qe-hero p{font-size:1.02rem}
 }
+
+/* Clickable page shortcuts and a prominent page object beneath them. */
+.stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stHorizontalBlock"]{gap:.65rem}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button{
+  border-radius:16px;min-height:3.2rem;border:1px solid #8ba2ce;
+  box-shadow:0 3px 0 #bbc9e4;margin-bottom:.15rem;padding:.4rem .6rem
+}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button[kind="secondary"]{background:#e7eeff;color:#17365c}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu :is(.st-key-qe_top_ticket,.st-key-qe_top_practice) button[kind="secondary"]{background:#eae4ff;color:#3b245f;border-color:#a99cd5}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu .st-key-qe_top_practice button[kind="secondary"]{background:#d6f6e9;color:#154d40;border-color:#8ac6b8}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button p{white-space:normal;font-weight:720;font-size:1rem}
+.stApp [data-testid="stMain"] .qe-topline{
+  --qe-page:#203970;--qe-page-bg:#e4edff;
+  display:flex;align-items:center;gap:.88rem;min-height:4.7rem;margin:.25rem 0 .5rem;
+  border:1px solid #a7badd;border-inline-start:6px solid var(--qe-page);border-radius:19px;
+  background:linear-gradient(110deg,var(--qe-page-bg),#fff 88%);padding:.72rem .95rem;color:#152748
+}
+.stApp [data-testid="stMain"] .qe-topline:is(.qe-page-practice,.qe-page-practice100){--qe-page:#0c5d4c;--qe-page-bg:#daf7ec}
+.stApp [data-testid="stMain"] .qe-topline:is(.qe-page-ticket,.qe-page-compare){--qe-page:#50308e;--qe-page-bg:#eee5ff}
+.stApp [data-testid="stMain"] .qe-topline:is(.qe-page-staff,.qe-page-admin){--qe-page:#7c3154;--qe-page-bg:#fae3ee}
+.stApp [data-testid="stMain"] .qe-topline.qe-page-clinics{--qe-page:#0b6069;--qe-page-bg:#ddf6f7}
+.qe-topline .qe-page-glyph{
+  width:2.85rem;height:2.85rem;flex:none;display:grid;place-items:center;border-radius:14px;
+  background:var(--qe-page);color:#fff;box-shadow:0 4px 8px #1d385431
+}
+.qe-page-glyph svg{width:1.6rem;height:1.6rem}
+.qe-page-stack{display:grid;gap:.08rem;line-height:1.22}
+.qe-page-stack small{font-weight:700;font-size:.84rem;color:#364e6e}
+.stApp [data-testid="stMain"] .qe-page-stack strong{color:#152748;font-size:clamp(1.28rem,3vw,1.75rem);overflow-wrap:anywhere}
+.st-key-qe_view_practice100{--qe-accent:#0c5d4c;--qe-paper:#daf7ec;--qe-ink:#123e36;--qe-edge:#8ccbb9}
+@media (max-width:767px){
+  .stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stHorizontalBlock"]{flex-wrap:wrap}
+  .stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stColumn"]{flex:1 1 45%!important;width:auto!important;min-width:0}
+  .stApp [data-testid="stMain"] .qe-topline{padding:.6rem .7rem;min-height:4rem}
+}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -423,6 +458,7 @@ PAGES = {
     "board": ("Live queue board", "قطار کا لائیو بورڈ", ":material/monitor:"),
     "clinics": ("Hospital map", "ہسپتال کا نقشہ", ":material/location_on:"),
     "practice": ("Practice clinic", "پریکٹس کلینک", ":material/science:"),
+    "practice100": ("100-patient practice", "۱۰۰ مریضوں کی مشق", ":material/groups:"),
     "appointments": ("Appointments", "ملاقاتیں", ":material/calendar_month:"),
     "notifications": ("Notifications", "اطلاعات", ":material/notifications:"),
     "profile": ("My profile", "میری پروفائل", ":material/person:"),
@@ -861,6 +897,8 @@ def show_practice_clinic():
                  "فرضی کلینک کا ایک دن دیکھیں اور سمجھیں کہ وزیٹر کو اپنی باری کیسے نظر آتی ہے۔"))
     st.info(t("Practice only. These sample tokens are separate from the live queue.",
               "یہ صرف مشق ہے۔ یہ نمونہ ٹوکن اصل قطار سے الگ ہیں۔"))
+    st.button(label("practice100"), icon=PAGES["practice100"][2], type="primary",
+              key="qe_open_practice100", on_click=go, args=("practice100",))
     fixture = Path(__file__).resolve().parent / "tests" / "fixtures" / "fictional_clinic_day.json"
     try:
         queues = json.loads(fixture.read_text(encoding="utf-8"))["queues"]
@@ -1260,9 +1298,27 @@ page = st.session_state.get("qe_page", "landing")
 if (page not in PAGES or (page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff")
         or (page == "admin" and not staff_session_unlocked())):
     page = "landing"
+with st.container(key="qe_top_menu"):
+    choices = ("landing", "ticket", "clinics", "practice")
+    for column, destination in zip(st.columns(len(choices)), choices):
+        with column:
+            st.button(label(destination), icon=PAGES[destination][2], key=f"qe_top_{destination}",
+                      type="primary" if page == destination or (page == "practice100" and destination == "practice") else "secondary",
+                      on_click=go, args=(destination,), use_container_width=True)
+PAGE_GLYPHS = {
+    "landing": '<path d="m3 11 9-8 9 8v9H3z"/><path d="M9 20v-6h6v6"/>',
+    "practice": '<path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8"/>',
+    "practice100": '<circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2M3 13v6m-2-3h4m16-3v6m-2-3h4"/>',
+    "clinics": '<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>',
+    "ticket": '<path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM13 8v2m0 2v2m0 2v1"/>',
+}
+page_glyph = PAGE_GLYPHS.get(page, '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 9h8m-8 6h6"/>')
 st.markdown(
-    f'<header class="qe-topline" dir="{"rtl" if urdu else "ltr"}"><strong>{escape(label(page))}</strong>'
-    '</header>',
+    f'<header class="qe-topline qe-page-{page}" dir="{"rtl" if urdu else "ltr"}">'
+    '<span class="qe-page-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" '
+    'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+    f'{page_glyph}</svg></span><span class="qe-page-stack"><small>QueueEase</small>'
+    f'<strong>{escape(label(page))}</strong></span></header>',
     unsafe_allow_html=True,
 )
 st.caption(t("Fictional service-center data. Do not enter personal information.",
@@ -1314,6 +1370,9 @@ else:
             show_public_display()
         elif page == "practice":
             show_practice_clinic()
+        elif page == "practice100":
+            from practice_hundred_view import show_practice_hundred
+            show_practice_hundred(t, qe_heading, printable_page)
         elif page == "clinics":
             show_clinic_directory(t, urdu=urdu, heading=qe_heading)
         elif page == "staff":
