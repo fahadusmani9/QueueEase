@@ -107,7 +107,7 @@ inbox = Table(
     Column("ref", String(60), nullable=False),
     Column("at", DateTime(timezone=True), nullable=False),
 )
-CLINIC_FLOW_VERSION = 3
+CLINIC_FLOW_VERSION = 4
 SAMPLE_ALIASES = (
     "Sample Patient A",
     "Sample Patient B",
@@ -290,6 +290,19 @@ class QueueStore:
         if uid:
             self.notice(c, uid, state, ticket(row["number"], row["queue_id"]))
 
+        if state in ("called", "cancelled"):
+            first = c.execute(
+                select(tokens.c.number, ownership.c.uid)
+                .outerjoin(ownership)
+                .where(
+                    tokens.c.queue_id == row["queue_id"], tokens.c.state == "waiting"
+                )
+                .order_by(tokens.c.number)
+                .limit(1)
+            ).first()
+            if first and first.uid and first.number > row["number"]:
+                self.notice(c, first.uid, "next", ticket(first.number, row["queue_id"]))
+
     def cancel(self, code, queue_id=QUEUE_ID):
         with self.mutate(queue_id) as (c, _):
             row = (
@@ -314,22 +327,27 @@ class QueueStore:
             ).first()
             if active:
                 raise QueueError("counter_busy")
-            row = (
-                c.execute(
-                    select(tokens)
-                    .where(tokens.c.queue_id == queue_id, tokens.c.state == "waiting")
-                    .order_by(tokens.c.number)
-                    .limit(1)
-                )
-                .mappings()
-                .first()
-            )
-            if not row:
-                raise QueueError("empty")
-            self._update(c, row, "called")
-            return row["number"]
+            return self._claim(c, queue_id, allow_empty=False)
 
-    def change_active(self, token_id, state, queue_id=QUEUE_ID):
+    def _claim(self, c, queue_id, *, allow_empty):
+        row = (
+            c.execute(
+                select(tokens)
+                .where(tokens.c.queue_id == queue_id, tokens.c.state == "waiting")
+                .order_by(tokens.c.number)
+                .limit(1)
+            )
+            .mappings()
+            .first()
+        )
+        if not row and allow_empty:
+            return None
+        if not row:
+            raise QueueError("empty")
+        self._update(c, row, "called")
+        return row["number"]
+
+    def change_active(self, token_id, state, queue_id=QUEUE_ID, auto_next=False):
         with self.mutate(queue_id) as (c, _):
             row = (
                 c.execute(
@@ -343,6 +361,9 @@ class QueueStore:
             if not row or state not in TRANSITIONS.get(row["state"], set()):
                 raise QueueError("invalid_transition")
             self._update(c, row, state)
+            # Advance only after a terminal action, inside the same queue lock.
+            if auto_next and state in ("completed", "missed"):
+                return self._claim(c, queue_id, allow_empty=True)
 
     def board(self, queue_id=QUEUE_ID):
         # One SELECT so the current, waiting and completed counts cannot disagree.
@@ -371,6 +392,7 @@ class QueueStore:
         start, end = self._today_window()
         q = select(
             func.count().filter(tokens.c.state == "waiting").label("waiting"),
+            func.min(tokens.c.number).filter(tokens.c.state=="waiting").label("next_token"),
             func.max(tokens.c.number)
             .filter(tokens.c.state.in_(ACTIVE))
             .label("current_token"),

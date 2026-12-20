@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:2px;font:15px system-ui,sans-serif;color:#243f5c}
+button{font:inherit;font-weight:650;border-radius:10px;padding:9px 13px;cursor:pointer;background:#fff;color:#174b90;border:1px solid #92b5db}
+button[aria-pressed=true]{background:#daf6e9;color:#075847;border-color:#7cc3ac}
+button:focus-visible{outline:2px solid #164895}
+span{display:inline-block;margin:5px;font-size:13px}
+</style>
+<button id="audio" aria-pressed="false"></button><span id="msg" role="status"></span>
+<script>
+const button=document.getElementById('audio'), statusBox=document.getElementById('msg');
+const send=(type,rest={})=>parent.postMessage({isStreamlitMessage:true,type,...rest},'*');
+const resize=()=>send('streamlit:setFrameHeight',{height:document.body.offsetHeight+10});
+let ctx,enabled=false,stage,ur=false,last,alerted=new Set(),token;
+const t=(en,u)=>ur?u:en;
+function paint(){
+ button.textContent=enabled?t("Sound on · Mute","آواز بند کریں"):t("Enable sound","آواز چلائیں");
+ button.setAttribute("aria-pressed",String(enabled));
+ statusBox.textContent=last||t("Keep this screen open for alerts.","اطلاع کے لیے یہ سکرین کھلی رکھیں۔");
+ requestAnimationFrame(resize);
+}
+async function play(kind){
+ try{
+  ctx??=new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume();
+  if(ctx.state!=='running') throw Error();
+  if(!enabled)return;
+  const notes=kind==='called'?[660,880,1100,880]:kind==='next'?[523,784]:[660];
+  notes.forEach((hz,i)=>{
+   const osc=ctx.createOscillator(),gain=ctx.createGain(),at=ctx.currentTime+i*.23;
+   osc.frequency.value=hz;gain.gain.setValueAtTime(.0001,at);
+   gain.gain.exponentialRampToValueAtTime(.14,at+.02);
+   gain.gain.exponentialRampToValueAtTime(.0001,at+.21);
+   osc.connect(gain);gain.connect(ctx.destination);osc.start(at);osc.stop(at+.22);
+  });
+  last=kind==='called'?t("Called · Go to your counter","آپ کی باری ہے، کاؤنٹر پر جائیں"):kind==='next'?t("You’re next","اگلی باری آپ کی ہے"):t("Test chime · Keep this screen open","آزمائشی آواز · سکرین کھلی رکھیں");
+ }catch(e){enabled=false;last=t("Sound unavailable. Watch your ticket.","آواز دستیاب نہیں۔ ٹوکن دیکھیں۔")}
+ paint();
+}
+button.onclick=()=>{enabled=!enabled;last='';if(enabled)play('test');paint()};
+addEventListener('message',e=>{
+ if(e.source!==parent||e.data.type!=='streamlit:render')return;
+ const a=e.data.args;
+ if(token!==a.ticket){token=a.ticket;alerted.clear();stage=null;last=''}
+ if(ur!==a.ur){ur=a.ur;last=''}
+ document.documentElement.lang=ur?'ur':'en';document.documentElement.dir=ur?'rtl':'ltr';
+ if(stage!==a.stage){
+  stage=a.stage;last='';
+  if(enabled&&['called','next'].includes(stage)&&!alerted.has(stage)){
+   alerted.add(stage);play(stage)
+  }
+ }
+ paint();
+});
+addEventListener('resize',resize);
+send('streamlit:componentReady',{apiVersion:1});
+</script></html>
