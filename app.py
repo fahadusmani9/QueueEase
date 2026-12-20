@@ -182,6 +182,68 @@ background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b
 .st-key-qe_welcome_actions [data-testid="stColumn"] [data-testid="stMarkdownContainer"]>p{min-height:3.3rem}
 .qe-nav-caption{margin-bottom:.65rem!important}
 }
+
+/* QueueEase contrast theme: color is a cue, never the only label. */
+.stApp [data-testid="stMain"]{
+  background:radial-gradient(ellipse at 86% 0%, #dce8ff, transparent 42rem),linear-gradient(160deg,#eef4ff,#f8faff 64%,#edf8f6);
+  color:#182943;
+}
+.stApp [data-testid="stHeader"]{background:#eef4ff;color:#182943}
+.stApp [data-testid="stSidebar"]{background:#edf2fd;color:#182943;border-inline-end-color:#bdcbe4}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button[kind="secondary"]{background:transparent;color:#253d60}
+.stApp [data-testid="stSidebar"] [data-testid="stButton"] button:hover{background:#dce8fb}
+.qe-nav-caption{color:#334b6b;font-size:.88rem;letter-spacing:.045em}
+.st-key-qe_view_compare{--qe-accent:#463988;--qe-paper:#eeebff;--qe-ink:#302455;--qe-edge:#c7bfee}
+.st-key-qe_view_appointments,.st-key-qe_view_booking{--qe-accent:#075a69;--qe-paper:#e0f5fb;--qe-ink:#153f50;--qe-edge:#a6d5e1}
+.st-key-qe_view_notifications{--qe-accent:#784313;--qe-paper:#fff1d9;--qe-ink:#55340f;--qe-edge:#dec18d}
+.st-key-qe_view_profile,.st-key-qe_view_signin,.st-key-qe_view_register{--qe-accent:#174b90;--qe-paper:#e5efff;--qe-ink:#18395d;--qe-edge:#adc5e8}
+.st-key-qe_view_hospitals{--qe-accent:#166456;--qe-paper:#dff4ed;--qe-ink:#14473e;--qe-edge:#a2d1c3}
+.stApp [data-testid="stMain"] :is(h1,h2,h3,h4){color:var(--qe-ink,#182943)}
+.stApp :is([data-testid="stMain"],[data-testid="stSidebar"]) :is([data-testid="stCaptionContainer"],[data-testid="stWidgetLabel"]) p{
+  color:#354963;font-size:.9375rem;line-height:1.5
+}
+.stApp [data-testid="stMain"] [data-testid="stCaptionContainer"] a{color:#1d4f8a;text-decoration:underline;text-underline-offset:.18em}
+.stApp [data-testid="stMain"] [data-testid="stMarkdownContainer"] a:not([aria-hidden="true"]){text-underline-offset:.18em}
+.stApp :is([data-testid="stMain"],[data-testid="stSidebar"]) :is(input,textarea)::placeholder{color:#536784;opacity:1}
+.stApp [data-testid="stMain"] :is([data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,[data-testid="stTextArea"] textarea){background:#fff;color:#182943}
+.stApp [data-testid="stMain"] [data-baseweb="select"] > div{background:#fff;color:#182943;border-color:#8298b5}
+.stApp :is([data-testid="stMain"],[data-testid="stSidebar"]) :is(button,a,input,textarea,summary,[role="combobox"]):focus-visible{
+  outline:3px solid #15568e;outline-offset:3px
+}
+.stApp [data-testid="stMain"] :is([data-testid="stRadio"],[data-testid="stCheckbox"],[data-testid="stToggle"]) [data-testid="stMarkdownContainer"] p{
+  color:#263b57;line-height:1.45
+}
+.stApp [data-testid="stMain"] :is(button[kind="secondary"],a[data-testid="stLinkButton"]){
+  border-radius:12px;border-color:#879cb9;min-height:2.75rem
+}
+.stApp [data-testid="stMain"] [data-testid="stForm"]{background:linear-gradient(160deg,#fff,var(--qe-paper,#eff5ff));border-radius:18px}
+.stApp [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"],
+.stApp [data-testid="stMain"] [data-testid="stVerticalBlock"][height="auto"][border="true"]{
+  border-radius:18px;border-color:var(--qe-edge,#b8c9e4)
+}
+.stApp [data-testid="stMain"] [data-testid="stVerticalBlock"][border="true"]{
+  background:linear-gradient(150deg,var(--qe-paper,#eaf1ff),#fff 80%);
+  border:1px solid var(--qe-edge,#b8c9e4);
+  border-inline-start:4px solid var(--qe-accent,#35609e);border-radius:18px;
+  box-shadow:0 4px 12px #223a6410
+}
+.stApp [data-testid="stMain"] [data-testid="stMetric"]{
+  min-width:0;border-radius:16px;border-inline-start:4px solid var(--qe-accent,#35609e)
+}
+.stApp [data-testid="stMain"] [data-testid="stMetricLabel"] p{font-size:.9375rem;white-space:normal}
+.stApp [data-testid="stMain"] [data-testid="stMetricValue"]{font-size:clamp(1.26rem,3vw,1.85rem)}
+.qe-topline{box-shadow:0 3px 10px #1f487914}
+.qe-surface-head{box-shadow:0 4px 14px #1f3d7514}
+.qe-hero h1{color:#fff!important}
+.qe-action-icon{background:var(--qe-accent);color:#fff;border-color:var(--qe-accent);box-shadow:0 3px 8px #1e375624}
+.qe-action-icon svg{width:1.55rem;height:1.55rem}
+.stApp [data-testid="stMain"] .st-key-qe_welcome_actions :is(.st-key-qe_card_visit,.st-key-qe_card_ticket,.st-key-qe_card_practice){
+  border-radius:23px;background:linear-gradient(150deg,var(--qe-paper) 15%,#fff 90%);box-shadow:0 8px 19px #233f731b
+}
+@media(max-width:767px){
+  .st-key-qe_welcome_actions [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.8rem}
+  .st-key-qe_welcome_actions [data-testid="stColumn"]{flex:1 1 100%!important;min-width:0;width:100%!important}
+}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
