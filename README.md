@@ -61,3 +61,14 @@ Use either the separate worker above or integrated sending for a ticket to avoid
 Verify each recipient and obtain consent privately. Generate a unique key per ticket with Python secrets.token_urlsafe(32). Set QE_WHATSAPP_PAIRS to a JSON string mapping the lowercase hex SHA-256 digest of each UTF-8 key to the corresponding verified international number with +. Share the original key privately with that recipient. Never commit the mapping or keys. Remove retired mappings and never reuse keys.
 
 On **My token**, a waiting visitor enters the pairing key and confirms consent. They can stop alerts there. The app claims next and called events before provider submission. Queue changes commit first. Submitted means provider acceptance only. In-flight sends cannot be recalled. Failed or interrupted sends have no automatic retries. This pilot has no delivery receipts. Use a persistent database and keep in-app tracking open.
+
+## Hospital map without a paid API key
+
+Open **Hospital map**, search for a town in Pakistan or allow approximate device location, then choose a radius and listing category. GPS is rounded to two decimal places in the browser. If an embedded browser blocks location access, use town search. The bundled OpenStreetMap and GeoNames extracts supply nearby results. Coverage varies. Check details directly with the facility.
+
+- The nearest 12 listings use Haversine distance. The optional Overpass lookup checks named hospitals up to 10 km away and combines them with the extract.
+- The Folium map uses OpenStreetMap tiles. Blue marks the search origin and orange the selected destination. Google Maps links provide directions without embedding a Google API key.
+- **Compare driving times** requests a single OSRM travel matrix and ranks reachable destinations. **Show driving route** requests one route. Travel estimates exclude live traffic. The labelled rough estimate assumes 25 km/h and a 1.3 distance multiplier. Travel ranking does not estimate medical suitability or infer queue lengths for public facilities.
+- These public services are for light interactive demos. Online searches share the approximate origin with Overpass. OSRM receives origin and destinations and logs requests. Maps load third-party tiles and scripts. Route results stay in the Streamlit session. Use dedicated infrastructure for higher traffic.
+
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [OSRM via FOSSGIS](https://routing.openstreetmap.de/about.html) · [Overpass](https://overpass-api.de/) · [GeoNames](https://www.geonames.org/)

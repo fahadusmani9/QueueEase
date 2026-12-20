@@ -293,7 +293,7 @@ PAGES = {
     "visitor": ("Visitor dashboard", "وزیٹر ڈیش بورڈ", ":material/dashboard:"),
     "ticket": ("My token", "میرا ٹوکن", ":material/confirmation_number:"),
     "board": ("Live queue board", "قطار کا لائیو بورڈ", ":material/monitor:"),
-    "clinics": ("Find a clinic", "کلینک تلاش کریں", ":material/location_on:"),
+    "clinics": ("Hospital map", "ہسپتال کا نقشہ", ":material/location_on:"),
     "practice": ("Practice clinic", "پریکٹس کلینک", ":material/science:"),
     "appointments": ("Appointments", "ملاقاتیں", ":material/calendar_month:"),
     "notifications": ("Notifications", "اطلاعات", ":material/notifications:"),
@@ -1168,7 +1168,7 @@ if page == "landing":
             st.button(t("Try the practice clinic", "پریکٹس کلینک آزمائیں"), icon=":material/science:",
                       key="qe_jump_practice", on_click=go, args=("practice",), use_container_width=True)
     left,right=st.columns(2)
-    with left:jump("clinics", t("Find a clinic near me", "قریبی کلینک تلاش کریں"))
+    with left:jump("clinics", t("Find nearby hospitals and clinics", "قریبی ہسپتال اور کلینک تلاش کریں"))
     with right:jump("board")
     branches = {(q["organization"],q["branch"]) for q in catalog}
     counters = {(q["organization"],q["branch"], q["counter"]) for q in catalog}
