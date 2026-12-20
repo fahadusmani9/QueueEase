@@ -645,6 +645,8 @@ def practice_reception(doctor, queue_id):
 
         st.markdown("**" + t("Manage the practice queue", "پریکٹس قطار چلائیں") + "**")
         active = next((item for item in records if item["state"] in ("called", "serving")), None)
+        auto = st.toggle(t("Auto-call next", "اگلی باری خودکار بلائیں"),
+                         key=f"practice_auto_{queue_id}")
         if active is None:
             if st.button(t("Call next", "اگلی باری بلائیں"), key="qe_practice_call",
                          disabled=not any(r["state"] == "waiting" for r in records)):
@@ -662,8 +664,12 @@ def practice_reception(doctor, queue_id):
                 call_waiting()
                 st.rerun()
         else:
-            if st.button(t("Complete service", "معائنہ مکمل کریں"), key="qe_practice_complete"):
+            caption = (t("Complete & call next", "معائنہ مکمل کریں اور اگلی باری بلائیں")
+                       if auto else t("Complete service", "معائنہ مکمل کریں"))
+            if st.button(caption, key="qe_practice_complete"):
                 active["state"] = "completed"
+                if auto:
+                    call_waiting()
                 st.rerun()
 
     with st.expander(t("Practice register", "پریکٹس رجسٹر")):
@@ -699,47 +705,6 @@ def practice_reception(doctor, queue_id):
     return records
 
 
-def practice_handoff(selected):
-    # Keep the one-click scenario isolated from the regular practice register.
-    key=f"demo100_{selected}"
-    if key not in st.session_state:
-        st.session_state[key]=[dict(number=i,alias=f"Demo {n}",state="completed" if i<50 else "serving" if i==50 else "waiting")
-            for i,n in enumerate(secrets.SystemRandom().sample(range(10000,99999),100),1)]
-    rows=st.session_state[key]
-    patient=rows[50]
-    ref=lambda n: practice_number(selected,n)
-    active=next((r for r in rows if r['state'] in ('serving','called')),None)
-    waiting=[r for r in rows if r["state"]=="waiting"]
-    c1,c2,c3=st.columns(3)
-    c1.metric(t("Current token","موجودہ ٹوکن"),ref(active["number"]) if active else "—")
-    c2.metric(t("Waiting","انتظار میں"),len(waiting))
-    c3.metric(t("Seen today","آج مکمل"),sum(r["state"]=="completed" for r in rows))
-    with st.container(border=True):
-        st.subheader(t("Visitor view · Token 51","مریض کا منظر · ٹوکن 51"))
-        turn_alert(ref(51),patient["state"],0,"practice")
-        if patient["state"]=="waiting":st.info(t("You’re next. Token 50 is with the doctor.","اگلی باری آپ کی ہے۔ ٹوکن 50 کا معائنہ جاری ہے۔"))
-        elif patient["state"]=="called":st.success(t("It’s your turn. Token 51 has been called.","آپ کی باری ہے۔ ٹوکن 51 کو بلا لیا گیا ہے۔"))
-        else:st.success(status_text(patient['state']))
-    if active and active["state"]=="serving" and active["number"]==50:
-        if st.button(t("Complete 50 & call 51","50 مکمل کریں اور 51 کو بلائیں"),type="primary"):
-            active["state"]="completed"
-            patient["state"]="called"
-            st.rerun()
-    elif patient["state"]=="called":
-        if st.button(t("Start 51","51 کا معائنہ شروع کریں"),type="primary"):
-            patient["state"]="serving"
-            st.rerun()
-    elif patient["state"]=="serving":
-        if st.button(t("Complete 51 & call 52","51 مکمل کریں اور 52 کو بلائیں"),type="primary"):
-            patient["state"]="completed"
-            rows[51]["state"]="called"
-            st.rerun()
-    if st.button(t("Reset 100-patient demo","100 مریضوں کی مشق دوبارہ شروع کریں")):
-        del st.session_state[key]
-        st.rerun()
-    with st.expander(t("100 fictional visits","100 فرضی مریض")):
-        st.dataframe([{"Token":ref(r["number"]),"Alias":r["alias"],"Status":status_text(r["state"])} for r in rows],hide_index=True)
-
 def show_practice_clinic():
     qe_heading(t("Sample data", "نمونہ ڈیٹا"), label("practice"),
                t("Explore a fictional clinic day and see how a visitor's position is displayed.",
@@ -757,9 +722,6 @@ def show_practice_clinic():
         t("Sample doctor", "نمونہ ڈاکٹر"), list(by_id), key="qe_practice_doctor",
         format_func=lambda qid: f"{doctor_title(by_id[qid])} · {catalog_label(by_id[qid]['branch'])}",
     )
-    if st.toggle(t("100-patient demo · 50 → 51","100 مریضوں کی مشق · 50 سے 51"),key="qe_demo_100"):
-        practice_handoff(selected)
-        return
     records = practice_reception(by_id[selected], selected)
 
     def sample_token(position):
@@ -777,16 +739,27 @@ def show_practice_clinic():
     if records:
         st.subheader(t("Try visitor tracking", "وزیٹر ٹریکنگ آزمائیں"))
         positions = {r["number"]: r["state"] for r in records}
-        trackable = waiting + [i for i in positions if i not in waiting]
-        chosen = st.selectbox(t("Sample waiting token", "نمونہ منتظر ٹوکن"), trackable,
-                              key=f"qe_practice_ticket_{selected}", format_func=sample_token)
+        tracking_key = f"practice_follow_{selected}"
+        if st.session_state.get(tracking_key) not in positions:
+            st.session_state[tracking_key] = waiting[0] if waiting else active or records[-1]["number"]
+        chosen = st.selectbox(t("Token to track", "ٹریک کرنے کے لیے ٹوکن"), list(positions),
+                              key=tracking_key, format_func=sample_token)
         status = positions[chosen]
         st.caption(t("Status", "حالت") + ": " + status_text(status))
         if status == "waiting":
             ahead = waiting.index(chosen)
+            turn_alert(sample_token(chosen), status, ahead, "practice")
+            if ahead == 0:
+                st.info(t("You’re next in the waiting queue. Watch for your call.",
+                          "قطار میں اگلی باری آپ کی ہے۔ اعلان دیکھتے رہیں۔"))
             left, right = st.columns(2)
             left.metric(t("People ahead", "آپ سے آگے"), ahead)
             right.metric(t("People behind you", "آپ کے پیچھے"), len(waiting) - ahead - 1)
+
+        elif status == "called":
+            turn_alert(sample_token(chosen), status, None, "practice")
+            st.success(t(f"It’s your turn. {sample_token(chosen)} has been called.",
+                         f"آپ کی باری ہے۔ {sample_token(chosen)} کو بلا لیا گیا ہے۔"))
 
 
 def unlock():

@@ -39,7 +39,7 @@ In Staff counter enable **Auto-call next** for the selected queue. Completing a 
 
 On My token or the signed-in notification screen select **Enable sound**. A test tone confirms activation. Keep that screen open. The next-in-line and called states use different tones. The browser may suspend audio in background tabs. No device permission or contact information is requested.
 
-For a session-only walk-through open **Practice clinic**, enable **100-patient demo · 50 → 51**, enable sound, then select **Complete 50 & call 51**. This scenario leaves the public database and ordinary practice register untouched. The automated 100-token database test is in tests/test_handoff.py.
+In Practice clinic, choose any doctor and a token to track. Enable Auto-call next to advance to the first waiting visitor after a visit ends. The selected visitor stays the same as their status changes. This practice register is separate from the shared queue. Batch testing runs only in the automated tests.
 
 ## Optional private phone pilot
 

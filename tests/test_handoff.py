@@ -79,3 +79,36 @@ class Handoff(unittest.TestCase):
         with patch("builtins.print") as log:
             sender({})("called")
             self.assertEqual(log.call_args.args[0], "SIMULATED")
+
+
+class PracticeFlow(unittest.TestCase):
+    def test_dynamic_selection(self):
+        import os
+        from streamlit.testing.v1 import AppTest
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ,
+            QUEUEEASE_DATABASE_URL="sqlite:///" + str(Path(tmp) / "practice.db"),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=10
+            ).run()
+            app.button(key="qe_nav_practice").click().run()
+            app.toggle(key="practice_auto_1").set_value(True).run()
+            next(
+                b for b in app.button if b.label == "Generate practice token"
+            ).click().run()
+            tracker = app.selectbox(key="practice_follow_1")
+            tracker.set_value(len(tracker.options)).run()
+            chosen = app.selectbox(key="practice_follow_1").value
+            app.button(key="qe_practice_complete").click().run()
+            self.assertEqual(app.selectbox(key="practice_follow_1").value, chosen)
+            self.assertTrue(any("next in the waiting" in msg.value for msg in app.info))
+            app.button(key="qe_practice_start").click().run()
+            app.button(key="qe_practice_complete").click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.selectbox(key="practice_follow_1").value, chosen)
+            self.assertTrue(any("your turn" in msg.value for msg in app.success))
+            app.button(key="qe_practice_start").click().run()
+            app.button(key="qe_practice_complete").click().run()
+            self.assertEqual(app.metric[0].value, "—")
