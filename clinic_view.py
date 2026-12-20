@@ -152,12 +152,27 @@ def directory_results(t, origin, radius, rows, snapshot_date):
                 st.session_state.map_extra = travel.hospitals(origin, radius)
                 for key in ("map_times", "map_path", "map_choice"):
                     st.session_state.pop(key, None)
-            except errors:
+            except errors as exc:
+                if isinstance(exc, requests.HTTPError):
+                    status = f"HTTP {exc.response.status_code}"
+                elif isinstance(exc, requests.Timeout):
+                    status = "Timeout"
+                elif isinstance(exc, requests.ConnectionError):
+                    status = "Connection"
+                elif isinstance(exc, ValueError) and str(exc) in (
+                    "busy",
+                    "incomplete",
+                    "size",
+                ):
+                    status = str(exc)
+                else:
+                    status = "Invalid response"
                 st.warning(
                     t(
                         "Online lookup unavailable or busy. Showing saved listings.",
                         "آن لائن تلاش دستیاب نہیں۔ محفوظ فہرست دکھائی گئی ہے۔",
                     )
+                    + f" ({status})"
                 )
         if "map_extra" in st.session_state:
             n = len(st.session_state.map_extra)

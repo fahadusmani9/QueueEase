@@ -45,13 +45,18 @@ def lookup(url, **kwargs):
 
 def hospitals(origin, radius):
     lat, lon = origin
+    # Use an indexed bounding box, then enforce the exact radius locally.
+    radius = min(radius, 10)
+    dy = radius / 110
+    dx = radius / (110 * math.cos(math.radians(lat + dy)))
+    box = f"{lat-dy:.6f},{lon-dx:.6f},{lat+dy:.6f},{lon+dx:.6f}"
     query = (
-        f"[out:json][timeout:8][maxsize:33554432];nwr(around:{min(radius,10)*1000},{lat},{lon})"
-        '["amenity"="hospital"]["name"];out center 120;'
+        "[out:json][timeout:9];"
+        f'nwr["amenity"="hospital"]["name"]({box});out center 500;'
     )
     payload = lookup(OVERPASS, params={"data": query})
     if "remark" in payload or not isinstance(payload.get("elements"), list):
-        raise ValueError("overpass")
+        raise ValueError("incomplete")
     rows = []
     for el in payload["elements"]:
         try:
@@ -62,6 +67,7 @@ def hospitals(origin, radius):
                 not isinstance(name, str)
                 or not name.strip()
                 or not valid_position(y, x)
+                or distance_km(lat, lon, y, x) > radius
             ):
                 continue
             if el["type"] not in ("node", "way", "relation"):

@@ -48,7 +48,10 @@ class HospitalMap(unittest.TestCase):
             ]
         }
         self.assertEqual(travel.hospitals(self.point, 40)[0][0], "way/123")
-        self.assertIn("around:10000", lookup.call_args.kwargs["params"]["data"])
+        query = lookup.call_args.kwargs["params"]["data"]
+        travel.hospitals(self.point, 10)
+        self.assertEqual(query, lookup.call_args.kwargs["params"]["data"])
+        self.assertEqual(travel.hospitals((33, 73), 10), [])
 
     def test_map_page(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
