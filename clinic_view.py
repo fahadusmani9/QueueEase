@@ -1,5 +1,7 @@
 """Visitor-facing directory. Public map facts are never joined to a real queue."""
 
+from html import escape
+
 import travel
 import requests
 import json
@@ -102,6 +104,37 @@ def draw_map(t, origin, results, selected, route):
     embed = st.iframe if hasattr(st, "iframe") else components.html
     embed(chart.get_root().render(), height=365)
 
+NEARBY_CARD_STYLES = """
+<style>
+.stApp [data-testid="stMain"] [class*="st-key-qe_map_listing_"]{
+  --qe-list-paper:#e9edff;--qe-list-accent:#324b83;--qe-list-border:#a2b3df;
+  padding:.8rem .9rem;border:1px solid var(--qe-list-border);border-inline-start:5px solid var(--qe-list-accent);
+  border-radius:17px;background:linear-gradient(155deg,var(--qe-list-paper),#fff 80%);
+}
+.stApp [data-testid="stMain"] [class*="st-key-qe_map_listing_clinic_"]{
+  --qe-list-paper:#daf5ee;--qe-list-accent:#176557;--qe-list-border:#93cabc;
+}
+.stApp [data-testid="stMain"] [class*="st-key-qe_map_listing_doctor_"]{
+  --qe-list-paper:#f2e7ff;--qe-list-accent:#5c3889;--qe-list-border:#c3adde;
+}
+.stApp [data-testid="stMain"] .qe-nearby-card{color:#172b47;line-height:1.4}
+.stApp [data-testid="stMain"] .qe-nearby-card h3{
+  margin:.42rem 0 .65rem;padding:0;color:#172b47;line-height:1.28;font-size:clamp(1.1rem,2.5vw,1.42rem);overflow-wrap:anywhere
+}
+.qe-nearby-kicker{display:flex;align-items:center;gap:.55rem;color:#223f64;font-size:.93rem;font-weight:700}
+.qe-nearby-rank{background:var(--qe-list-accent,#324b83);color:#fff;min-width:2.2rem;
+  border-radius:9px;padding:.26rem .38rem;text-align:center}
+.qe-nearby-card .qe-nearby-facts{display:flex;flex-wrap:wrap;gap:.5rem;padding:0;margin:0;list-style:none}
+.qe-nearby-facts li{display:flex;flex-wrap:wrap;gap:.25rem .4rem;background:#fff;color:#2a435f;
+  border:1px solid var(--qe-list-border,#a2b3df);border-radius:9px;padding:.26rem .52rem;font-size:.94rem}
+.qe-nearby-facts strong{color:#172b47}
+.stApp [data-testid="stMain"] [class*="st-key-qe_map_listing_"] [data-testid="stLinkButton"] a{
+  background:#fff;color:#173759;border-color:#7793ba;border-radius:10px
+}
+.stApp [data-testid="stMain"] [class*="st-key-qe_map_listing_"] [data-testid="stLinkButton"] a:hover{background:#e7efff}
+</style>
+"""
+
 
 def directory_results(t, origin, radius, rows, snapshot_date):
     filters = {
@@ -126,12 +159,11 @@ def directory_results(t, origin, radius, rows, snapshot_date):
         for key in ("map_extra", "map_times", "map_path", "map_choice"):
             st.session_state.pop(key, None)
         st.session_state.map_scope = scope
-    st.caption(
-        t(
-            f"OpenStreetMap snapshot · {snapshot_date}. Online searches send the approximate origin to Overpass (Private.coffee). Driving requests send origin and destinations to OSRM, which logs requests. Map tiles load from OpenStreetMap.",
-            f"نقشہ · {snapshot_date}۔ آن لائن تلاش پر اندازاً مقام اوور پاس اور راستے کی درخواست پر مقام اور منزل OSRM کو بھیجے جاتے ہیں۔ درخواست ریکارڈ ہو سکتی ہے۔",
-        )
-    )
+    with st.expander(t("Map data & privacy", "نقشے کا ڈیٹا اور رازداری")):
+        st.caption(t(f"Saved OpenStreetMap listings: {snapshot_date}. Map tiles load from OpenStreetMap.",
+                     f"محفوظ اوپن اسٹریٹ میپ لسٹنگز: {snapshot_date}۔ نقشہ اوپن اسٹریٹ میپ سے لوڈ ہوتا ہے۔"))
+        st.caption(t("Online lookup sends the approximate search point to Overpass. Driving tools send the search point and destinations to OSRM, which logs requests.",
+                     "آن لائن تلاش اندازاً مقام اوور پاس کو بھیجتی ہے۔ راستے کے لیے مقام اور منزل OSRM کو جاتے ہیں، جو درخواستیں ریکارڈ کرتا ہے۔"))
     errors = (
         requests.RequestException,
         ValueError,
@@ -282,29 +314,37 @@ def directory_results(t, origin, radius, rows, snapshot_date):
         "[OSRM / FOSSGIS](https://routing.openstreetmap.de/about.html) · [Fix the map](https://www.openstreetmap.org/fixthemap) · [Overpass](https://overpass.private.coffee/)"
     )
     st.subheader(t("Nearby listings", "قریبی مقامات"))
+    st.markdown(NEARBY_CARD_STYLES, unsafe_allow_html=True)
     types = {
         "clinic": t("Clinic", "کلینک"),
         "doctor": t("Doctor", "ڈاکٹر"),
         "hospital": t("Hospital", "ہسپتال"),
     }
-    for km, ident, name, y, x, category, phone in found:
-        with st.container(border=True):
-            st.text(labels[ident])
-            duration = (
-                str(times[ident]) + " min"
-                if ident in times
-                else t("Roughly ", "اندازاً ") + str(travel.rough_minutes(km)) + " min"
-            )
-            st.caption(
-                f"{types[category]} · {km:.1f} km "
-                + t("direct", "سیدھا فاصلہ")
-                + " · "
-                + duration
+    for rank, (km, ident, name, y, x, category, phone) in enumerate(found, 1):
+        category = category if category in types else "clinic"
+        duration_label = t("Drive time", "سفر کا وقت") if ident in times else t("Rough drive", "اندازاً سفر")
+        duration = times[ident] if ident in times else travel.rough_minutes(km)
+        facts = (
+            (t("Direct distance", "سیدھا فاصلہ"), f"{km:.1f} km"),
+            (duration_label, f"{duration} min"),
+        )
+        facts_html = "".join(
+            f'<li><span>{escape(label)}</span><strong>{escape(value)}</strong></li>'
+            for label, value in facts
+        )
+        with st.container(border=True, key=f"qe_map_listing_{category}_{rank}"):
+            st.markdown(
+                f'<section class="qe-nearby-card" dir="{t("ltr", "rtl")}">'
+                f'<div class="qe-nearby-kicker"><span class="qe-nearby-rank">{rank:02}</span>'
+                f'<span>{escape(types[category])}</span></div>'
+                f'<h3>{escape(name)}</h3><ul class="qe-nearby-facts">{facts_html}</ul>'
+                '</section>',
+                unsafe_allow_html=True,
             )
             if phone:
-                st.text(phone)
+                st.text(t("Listed phone", "درج شدہ فون") + ": " + phone)
             a, b = st.columns(2)
-            a.link_button(t("Directions", "راستہ"), travel.navigation((y, x)))
+            a.link_button(t("Directions", "راستہ"), travel.navigation((y, x)), icon=":material/directions:")
             if re.fullmatch(r"(node|way|relation)/\d+", ident):
                 b.link_button(
                     t("Map listing", "نقشے پر دیکھیں"),
