@@ -1,0 +1,15 @@
+# QueueEase's light, high-contrast palette. Keep native widgets aligned
+# with the styled cards even when the browser prefers a dark appearance.
+[theme]
+base = "light"
+primaryColor = "#213C77"
+backgroundColor = "#F4F7FF"
+secondaryBackgroundColor = "#E6EDFC"
+textColor = "#17243C"
+font = "sans serif"
+
+[theme.dark]
+primaryColor = "#213C77"
+backgroundColor = "#F4F7FF"
+secondaryBackgroundColor = "#E6EDFC"
+textColor = "#17243C"
