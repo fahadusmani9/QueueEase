@@ -1,4 +1,5 @@
 """Streamlit UI for the independent practice register and visitor ticket."""
+from html import escape
 import streamlit as st
 from practice_hundred import MAX_TICKETS, STATES, PracticeBank, sample_patient
 
@@ -12,39 +13,35 @@ def number(value):
     return f"{value:03d}" if value is not None else "—"
 
 
-def show_practice_hundred(t, heading, printable_page):
+def minimal_practice_slip(t, token, patient, patient_id, sample_phone):
+    fields = (
+        (t("Token number", "ٹوکن نمبر"), token),
+        (t("Patient name", "مریض کا نام"), patient),
+        (t("Patient ID", "مریض نمبر"), patient_id),
+        (t("Sample phone", "فرضی فون"), sample_phone),
+    )
+    lang = t("en", "ur")
+    direction = t("ltr", "rtl")
+    rows = "".join(f"<dt>{escape(str(label))}</dt><dd>{escape(str(value))}</dd>" for label, value in fields)
+    return (
+        f'<!doctype html><html lang="{lang}" dir="{direction}"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{escape(str(token))}</title>'
+        '<style>body{font:16px system-ui,sans-serif;color:#17243c;margin:1.25rem}dl{max-width:24rem;margin:0}'
+        'dt{font-weight:700}dd{margin:0 0 .7rem;overflow-wrap:anywhere}@media print{body{color:#000;margin:0}}</style>'
+        f'<dl>{rows}</dl></html>'
+    )
+
+
+def show_practice_hundred(t, heading):
     heading(t("Practice workspace", "مشق کا حصہ"), t("100-patient practice", "۱۰۰ مریضوں کی مشق"),
             t("Run the counter or follow a private practice ticket in a second browser.",
               "کاؤنٹر چلائیں یا دوسرے براؤزر میں نجی پریکٹس ٹوکن دیکھیں۔"))
-    st.info(t("Fictional patients only. No messages are sent or real queues changed. Practice tickets last up to two hours and reset on an app restart.",
-              "صرف فرضی مریض۔ نہ کوئی پیغام جاتا ہے، نہ اصل قطار بدلتی ہے۔ ٹوکن دو گھنٹے تک یا ایپ دوبارہ شروع ہونے تک رہتے ہیں۔"))
+    st.caption(t("Practice data only.", "صرف پریکٹس ڈیٹا۔"))
     modes = (t("Practice staff manager", "پریکٹس اسٹاف مینیجر"),
-             t("Practice visitor tracking", "پریکٹس وزیٹر ٹریکنگ"),
-             t("Practice sign-in", "پریکٹس سائن اِن"))
+             t("Practice visitor tracking", "پریکٹس وزیٹر ٹریکنگ"))
     mode = st.radio(t("Choose a practice view", "پریکٹس کا حصہ چنیں"), modes, horizontal=True, key="p100_mode")
     bank = practice_bank_v2()
-    if mode == modes[2]:
-        st.subheader(t("Practice sign-in", "پریکٹس سائن اِن"))
-        st.caption(t("Choose a fictional name and matching sample phone. This does not create a real account or verify a phone.",
-                     "فرضی نام اور اسی کا نمونہ فون منتخب کریں۔ اس سے اصلی اکاؤنٹ یا فون کی تصدیق نہیں ہوتی۔"))
-        demo = [sample_patient(i) for i in range(1, 4)]
-        if st.session_state.get("p100_demo_name"):
-            st.success(t("Practice session: ", "پریکٹس سیشن: ") + st.session_state.p100_demo_name)
-            if st.button(t("End practice sign-in", "پریکٹس سائن اِن ختم کریں"), key="p100_demo_leave"):
-                st.session_state.pop("p100_demo_name", None)
-                st.rerun()
-        else:
-            with st.form("p100_demo_signin"):
-                name = st.selectbox(t("Sample patient name", "فرضی مریض کا نام"), [r[0] for r in demo], index=None, key="p100_demo_patient")
-                phone = st.selectbox(t("Sample phone placeholder", "فرضی فون"), [r[2] for r in demo], index=None, key="p100_demo_phone")
-                if st.form_submit_button(t("Start practice session", "پریکٹس سیشن شروع کریں"), type="primary"):
-                    if not any(name == r[0] and phone == r[2] for r in demo):
-                        st.warning(t("Choose the matching name and sample phone.", "ایک ہی فرضی مریض کا نام اور فون چنیں۔"))
-                    else:
-                        st.session_state.p100_demo_name = name
-                        st.rerun()
-        return
-
     if mode == modes[1]:
         with st.form("p100_lookup"):
             code = st.text_input(t("Private practice code", "نجی پریکٹس کوڈ"), max_chars=64, type="password")
@@ -127,17 +124,8 @@ def show_practice_hundred(t, heading, printable_page):
         st.caption(f"{number(selected)} · {patient} · {patient_id}")
         with st.expander(t("Show the selected token’s private code", "منتخب ٹوکن کا نجی کوڈ دکھائیں")):
             st.code(code, language=None)
-        slip=printable_page(
-            t("QueueEase · Practice token", "کیو ایز · پریکٹس ٹوکن"),
-            [(t("Token", "ٹوکن"), number(selected))],
-            [(t("Patient name", "مریض کا نام"), patient),
-             (t("Patient ID", "مریض نمبر"), patient_id),
-             (t("Sample phone (not dialable)", "فرضی فون"), sample_phone),
-             (t("Private practice code", "نجی پریکٹس کوڈ"), code)],
-            note=t("Fictional ticket. In QueueEase, open Practice Clinic → 100-patient practice → Practice visitor tracking.",
-                   "فرضی ٹوکن۔ کیو ایز میں پریکٹس کلینک، ۱۰۰ مریضوں کی مشق، پھر پریکٹس وزیٹر ٹریکنگ کھولیں۔"),
-        )
+        slip = minimal_practice_slip(t, number(selected), patient, patient_id, sample_phone)
         st.download_button(t("Download printable slip", "پرنٹ والی پرچی ڈاؤن لوڈ کریں"), slip,
-                           file_name=f"queueease-practice-{selected:03d}.html", mime="text/html", key="p100_slip")
+                           file_name=f"queueease-practice-{selected:03d}.html", mime="text/html", key="p100_slip", on_click="ignore")
         st.caption(t("Open the downloaded slip and choose Print (Ctrl+P).",
                      "ڈاؤن لوڈ کی گئی پرچی کھول کر پرنٹ (Ctrl+P) منتخب کریں۔"))

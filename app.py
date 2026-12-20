@@ -376,6 +376,30 @@ background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b
   }
   .stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stColumn"]{width:100%!important;min-width:0}
 }
+
+/* Fixed Streamlit toolbar has its own height; reserve it above the shortcut row. */
+.stApp [data-testid="stMainBlockContainer"]{padding-top:4.65rem}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu{
+  padding:.3rem .16rem .65rem;overflow:visible
+}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button{min-height:4.75rem;box-shadow:0 3px 0 #bbc9e4}
+.stApp [data-testid="stMain"] :is([data-testid="stCaptionContainer"],[data-testid="stWidgetLabel"]) p{
+  color:#203754;font-weight:620;opacity:1
+}
+.stApp [data-testid="stMain"] :is([data-testid="stTextInput"],[data-testid="stSelectbox"],
+[data-testid="stNumberInput"]) :is(input,[data-baseweb="select"] > div){
+  background:#fff;color:#162c49
+}
+.stApp [data-testid="stMain"] :is(input,textarea)::placeholder{color:#455975;opacity:1}
+.stApp [data-baseweb="popover"] [role="listbox"]{background:#fff;color:#162c49}
+.stApp [data-baseweb="popover"] [role="option"]{color:#162c49}
+.stApp [data-baseweb="popover"] [role="option"][aria-selected="true"]{background:#dce8fc;color:#162c49}
+.stApp [data-testid="stMain"] :is(button[kind="secondary"],button[kind="secondaryFormSubmit"]) p{color:inherit}
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics,.st-key-qe_view_practice,.st-key-qe_view_practice100)
+[data-testid="stForm"]{box-shadow:0 3px 0 #bccce2;border-color:#8299bc}
+.st-key-qe_access_patient{--qe-accent:#214783;--qe-paper:#deebff;--qe-edge:#aec4e6;--qe-ink:#173455}
+.st-key-qe_access_staff{--qe-accent:#67365f;--qe-paper:#f3e2f3;--qe-edge:#d2acd3;--qe-ink:#4a2346}
+@media(max-width:767px){.stApp [data-testid="stMainBlockContainer"]{padding-top:4.25rem}}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -493,7 +517,9 @@ PAGES = {
     "appointments": ("Appointments", "ملاقاتیں", ":material/calendar_month:"),
     "notifications": ("Notifications", "اطلاعات", ":material/notifications:"),
     "profile": ("My profile", "میری پروفائل", ":material/person:"),
-    "signin": ("Sign in", "لاگ اِن", ":material/login:"),
+    "signin": ("Patient sign-in", "مریض کا سائن اِن", ":material/person:"),
+    "access": ("Sign in", "سائن اِن", ":material/login:"),
+    "staff_signin": ("Clinic staff sign-in", "کلینک اسٹاف سائن اِن", ":material/support_agent:"),
     "register": ("Create account", "اکاؤنٹ بنائیں", ":material/person_add:"),
     "staff": ("Staff counter", "عملے کا کاؤنٹر", ":material/support_agent:"),
     "admin": ("Administration", "انتظامیہ", ":material/admin_panel_settings:"),
@@ -517,7 +543,7 @@ def staff_session_unlocked():
 
 
 def go(page):
-    if page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff":
+    if page in ("staff", "admin", "staff_signin") and st.session_state.get("qe_workspace") != "staff":
         return
     if page == "admin" and not staff_session_unlocked():
         return
@@ -528,7 +554,12 @@ def choose_workspace(role):
     st.session_state.staff_unlocked = False
     st.session_state.pop("staff_receipt", None)
     st.session_state.qe_workspace = role
-    go("staff" if role == "staff" else "visitor")
+    go("staff_signin" if role == "staff" else "visitor")
+
+
+def open_patient_signin():
+    choose_workspace("visitor")
+    go("signin")
 
 
 def nav_button(page):
@@ -541,7 +572,7 @@ with st.sidebar:
     st.markdown(f'<div class="qe-brand">{BRAND}<span>QueueEase</span></div>', unsafe_allow_html=True)
     workspace = st.session_state.get("qe_workspace", "visitor")
     if workspace == "staff":
-        staff_pages = ("landing", "staff", "board", "practice")
+        staff_pages = ("landing", "staff_signin", "staff", "board", "practice")
         if staff_session_unlocked():
             staff_pages += ("admin",)
         groups = ((t("CLINIC STAFF", "کلینک کا عملہ"), staff_pages),)
@@ -549,7 +580,7 @@ with st.sidebar:
         groups = (
             (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "clinics", "board", "practice")),
             (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("compare", "appointments", "notifications", "profile", "hospitals")),
-            (t("ACCOUNT", "اکاؤنٹ"), (() if account else ("signin", "register"))),
+            (t("ACCOUNT", "اکاؤنٹ"), (() if account else ("access", "register"))),
         )
     for index, (title, pages) in enumerate(groups):
         if not pages:continue
@@ -848,14 +879,10 @@ def practice_reception(doctor, queue_id):
         if len(records) > baseline and (not submit or matched):
             number = token_number(records[-1]["number"])
             st.success(t(f"Latest practice token: {number}", f"تازہ پریکٹس ٹوکن: {number}"))
-            slip = printable_page(
-                t("QueueEase · Practice token", "کیو ایز · پریکٹس ٹوکن"),
-                [(t("Doctor", "ڈاکٹر"), doctor_title(doctor)),
-                 (t("Branch", "برانچ"), catalog_label(doctor["branch"]))],
-                [(t("Practice token", "پریکٹس ٹوکن"), number)],
-                note=t("Practice only. Not valid in the live queue. See your position under Try visitor tracking in this session.",
-                       "صرف مشق کے لیے۔ اصل قطار میں قابل استعمال نہیں۔ اسی سیشن میں وزیٹر ٹریکنگ سے اپنی باری دیکھیں۔"),
-            )
+            from practice_hundred_view import minimal_practice_slip
+            latest = records[-1]
+            slip = minimal_practice_slip(t, number, latest["alias"],
+                                         f"PAT-{queue_id}-{latest['number']:03d}", latest["phone"])
             st.download_button(t("Download practice slip", "پریکٹس پرچی ڈاؤن لوڈ کریں"),
                                slip, f"queueease-{number}.html", mime="text/html",
                                key="qe_practice_print", on_click="ignore")
@@ -1268,6 +1295,7 @@ def show_workspace(page):
                 enter_account(secret)
             jump('signin')
         elif page=='signin':
+            st.caption(t('Use your private sign-in key. Phone sign-in is not enabled.', 'نجی کلید استعمال کریں۔ فون سے سائن اِن ابھی فعال نہیں۔'))
             with st.form('signin_form',clear_on_submit=True):
                 secret=st.text_input(t('Private sign-in key','نجی کلید'),type='password',max_chars=40)
                 if st.form_submit_button(label('signin')):enter_account(secret.strip().upper())
@@ -1327,7 +1355,7 @@ def welcome_icon(kind):
 
 
 page = st.session_state.get("qe_page", "landing")
-if (page not in PAGES or (page in ("staff", "admin") and st.session_state.get("qe_workspace") != "staff")
+if (page not in PAGES or (page in ("staff", "admin", "staff_signin") and st.session_state.get("qe_workspace") != "staff")
         or (page == "admin" and not staff_session_unlocked())):
     page = "landing"
 with st.container(key="qe_top_menu"):
@@ -1353,11 +1381,11 @@ st.markdown(
     f'<strong>{escape(label(page))}</strong></span></header>',
     unsafe_allow_html=True,
 )
-st.caption(t("Fictional service-center data. Do not enter personal information.",
-             "سروس سینٹر کا ڈیٹا فرضی ہے۔ ذاتی معلومات درج نہ کریں۔"))
 if page == "landing":
     show_landing_hero()
     jump("compare",key="compare_home",primary=True)
+    if not account:
+        jump("access", key="welcome_signin")
     if account:jump("appointments",key="quick_booking")
     with st.container(key="qe_welcome_actions"):
         st.subheader(t("Start here", "یہاں سے شروع کریں"))
@@ -1404,11 +1432,30 @@ else:
             show_practice_clinic()
         elif page == "practice100":
             from practice_hundred_view import show_practice_hundred
-            show_practice_hundred(t, qe_heading, printable_page)
+            show_practice_hundred(t, qe_heading)
         elif page == "clinics":
             show_clinic_directory(t, urdu=urdu, heading=qe_heading)
         elif page == "staff":
             show_staff()
+        elif page == "staff_signin":
+            qe_heading(t("Clinic access", "کلینک رسائی"), label("staff_signin"),
+                       t("Use the clinic’s staff passphrase.", "کلینک کا اسٹاف پاس فریز استعمال کریں۔"))
+            if unlock():
+                jump("staff", t("Open staff counter", "اسٹاف کاؤنٹر کھولیں"), key="open_from_staff_signin", primary=True)
+        elif page == "access":
+            qe_heading(t("Account", "اکاؤنٹ"), label("access"),
+                       t("Choose the right sign-in for you.", "اپنا سائن اِن منتخب کریں۔"))
+            left, right = st.columns(2)
+            with left, st.container(border=True, key="qe_access_patient"):
+                st.subheader(label("signin"))
+                st.write(t("Use your private patient access key.", "مریض کی نجی کلید استعمال کریں۔"))
+                st.button(label("signin"), key="open_patient_signin", type="primary", icon=PAGES["signin"][2],
+                          on_click=open_patient_signin, use_container_width=True)
+            with right, st.container(border=True, key="qe_access_staff"):
+                st.subheader(label("staff_signin"))
+                st.write(t("For authorised clinic staff only.", "صرف مجاز کلینک اسٹاف کے لیے۔"))
+                st.button(label("staff_signin"), key="open_staff_signin", type="primary", icon=PAGES["staff_signin"][2],
+                          on_click=choose_workspace, args=("staff",), use_container_width=True)
         else:
             try:
                 show_workspace(page)
