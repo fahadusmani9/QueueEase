@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import queue_store
 from clinic_view import show_clinic_directory
+import streamlit.components.v1 as components
 
 st.set_page_config(page_title="QueueEase | Digital Queue", page_icon="🎟️", layout="wide", initial_sidebar_state="auto")
 st.markdown("""<style>
@@ -204,14 +205,14 @@ def config(key, default=""):
 
 # Streamlit can retain the imported module and cached DB objects across a deploy.
 # Resolve the current implementation before constructing a fresh catalog resource.
-if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 3:
+if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 4:
     queue_store = reload(queue_store)
 QueueError = queue_store.QueueError
 ticket = queue_store.ticket
 
 
 @st.cache_resource
-def get_visit_store_v3(url):
+def get_visit_store_v4(url):
     return queue_store.QueueStore(url)
 
 
@@ -272,7 +273,7 @@ db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
-    store = get_visit_store_v3(db)
+    store = get_visit_store_v4(db)
     catalog = store.catalog()
     account=store.account(st.session_state.get("passkey"))
     for q in catalog:store.admit(q["id"])
@@ -434,6 +435,12 @@ def location_card(queue=None):
     )
 
 
+sound_panel = components.declare_component("qe_turn_chime",path=str(Path(__file__).resolve().parent/"queue_alert"))
+
+def turn_alert(reference,phase,ahead,scope):
+    stage="next" if phase=="waiting" and ahead==0 else phase
+    sound_panel(ticket=reference,stage=stage,ur=urdu,key=f"chime_{scope}_{reference}",default=None)
+
 @st.fragment(run_every=5)
 def show_tracking(code):
     try:
@@ -450,6 +457,8 @@ def show_tracking(code):
         f'<p>{t("Digital ticket", "ڈیجیٹل ٹوکن")}</p><strong>{ticket(state["number"], state["queue_id"])}</strong></div>'
         f'<span class="qe-state">{status_text(state["state"])}</span></div>', unsafe_allow_html=True,
     )
+    if state["state"] in ("waiting","called"):
+        turn_alert(ticket(state["number"],state["queue_id"]),state["state"],state["ahead"],"ticket")
     if state.get("sample_alias"):
         alias = state["sample_alias"]
         st.success(t(f"Reception created this token for {alias}.", f"استقبالیہ نے یہ ٹوکن {alias} کے لیے بنایا ہے۔"))
@@ -460,7 +469,7 @@ def show_tracking(code):
     c3.metric(t("People ahead", "آپ سے پہلے"), state["ahead"] if state["ahead"] is not None else "—")
     if counts is not None:
         serving, completed, behind = st.columns(3)
-        current = counts["current_token"]
+        current = state["active"]
         serving.metric(t("Current token", "موجودہ ٹوکن"),
                        ticket(current, state["queue_id"]) if current is not None else "—")
         completed.metric(t("Seen today", "آج معائنہ مکمل"), counts["served_today"])
@@ -468,9 +477,9 @@ def show_tracking(code):
     if state["state"] == "waiting":
         st.caption(t(f"Estimated wait: about {state['estimate']} min. This is not a guarantee.",
                      f"اندازاً انتظار: {state['estimate']} منٹ۔ یہ وقت یقینی نہیں ہے۔"))
-        departure(state)
         if state["ahead"] == 0:
             st.info(t("You’re next in the waiting queue. Watch for your call.", "قطار میں اگلی باری آپ کی ہے۔ اعلان دیکھتے رہیں۔"))
+        departure(state)
         if st.checkbox(t("I want to cancel this ticket","میں یہ ٹوکن منسوخ کرنا چاہتا ہوں"),key="want_cancel_"+str(state["number"])) and st.button(t("Cancel my token", "میرا ٹوکن منسوخ کریں"), key="cancel_token"):
             try:
                 store.cancel(code, state["queue_id"])
@@ -548,6 +557,8 @@ def show_board(queue):
     b.metric(t("Waiting", "انتظار میں"), counts["waiting"])
     c.metric(t("With doctor", "ڈاکٹر کے پاس"), counts["with_doctor"])
     d.metric(t("Seen today", "آج معائنہ مکمل"), counts["served_today"])
+    if counts.get("next_token"):
+        st.info(t("Next in line · ","اگلی باری · ")+ticket(counts["next_token"], queue["id"]))
     st.caption(t("Refreshes every five seconds. The board never shows names or private codes.",
                  "ہر پانچ سیکنڈ بعد تازہ ہوتا ہے۔ یہاں نام یا نجی کوڈ ظاہر نہیں ہوتے۔"))
 
@@ -688,6 +699,47 @@ def practice_reception(doctor, queue_id):
     return records
 
 
+def practice_handoff(selected):
+    # Keep the one-click scenario isolated from the regular practice register.
+    key=f"demo100_{selected}"
+    if key not in st.session_state:
+        st.session_state[key]=[dict(number=i,alias=f"Demo {n}",state="completed" if i<50 else "serving" if i==50 else "waiting")
+            for i,n in enumerate(secrets.SystemRandom().sample(range(10000,99999),100),1)]
+    rows=st.session_state[key]
+    patient=rows[50]
+    ref=lambda n: practice_number(selected,n)
+    active=next((r for r in rows if r['state'] in ('serving','called')),None)
+    waiting=[r for r in rows if r["state"]=="waiting"]
+    c1,c2,c3=st.columns(3)
+    c1.metric(t("Current token","موجودہ ٹوکن"),ref(active["number"]) if active else "—")
+    c2.metric(t("Waiting","انتظار میں"),len(waiting))
+    c3.metric(t("Seen today","آج مکمل"),sum(r["state"]=="completed" for r in rows))
+    with st.container(border=True):
+        st.subheader(t("Visitor view · Token 51","مریض کا منظر · ٹوکن 51"))
+        turn_alert(ref(51),patient["state"],0,"practice")
+        if patient["state"]=="waiting":st.info(t("You’re next. Token 50 is with the doctor.","اگلی باری آپ کی ہے۔ ٹوکن 50 کا معائنہ جاری ہے۔"))
+        elif patient["state"]=="called":st.success(t("It’s your turn. Token 51 has been called.","آپ کی باری ہے۔ ٹوکن 51 کو بلا لیا گیا ہے۔"))
+        else:st.success(status_text(patient['state']))
+    if active and active["state"]=="serving" and active["number"]==50:
+        if st.button(t("Complete 50 & call 51","50 مکمل کریں اور 51 کو بلائیں"),type="primary"):
+            active["state"]="completed"
+            patient["state"]="called"
+            st.rerun()
+    elif patient["state"]=="called":
+        if st.button(t("Start 51","51 کا معائنہ شروع کریں"),type="primary"):
+            patient["state"]="serving"
+            st.rerun()
+    elif patient["state"]=="serving":
+        if st.button(t("Complete 51 & call 52","51 مکمل کریں اور 52 کو بلائیں"),type="primary"):
+            patient["state"]="completed"
+            rows[51]["state"]="called"
+            st.rerun()
+    if st.button(t("Reset 100-patient demo","100 مریضوں کی مشق دوبارہ شروع کریں")):
+        del st.session_state[key]
+        st.rerun()
+    with st.expander(t("100 fictional visits","100 فرضی مریض")):
+        st.dataframe([{"Token":ref(r["number"]),"Alias":r["alias"],"Status":status_text(r["state"])} for r in rows],hide_index=True)
+
 def show_practice_clinic():
     qe_heading(t("Sample data", "نمونہ ڈیٹا"), label("practice"),
                t("Explore a fictional clinic day and see how a visitor's position is displayed.",
@@ -705,6 +757,9 @@ def show_practice_clinic():
         t("Sample doctor", "نمونہ ڈاکٹر"), list(by_id), key="qe_practice_doctor",
         format_func=lambda qid: f"{doctor_title(by_id[qid])} · {catalog_label(by_id[qid]['branch'])}",
     )
+    if st.toggle(t("100-patient demo · 50 → 51","100 مریضوں کی مشق · 50 سے 51"),key="qe_demo_100"):
+        practice_handoff(selected)
+        return
     records = practice_reception(by_id[selected], selected)
 
     def sample_token(position):
@@ -890,7 +945,12 @@ def show_staff():
         except SQLAlchemyError:
             st.error(t("The counter cannot load the queue.", "کاؤنٹر قطار نہیں کھول سکا۔"))
             st.stop()
-        st.metric(t("Waiting", "انتظار میں"), len(waiting))
+        auto=st.toggle(t("Auto-call next","اگلی باری خودکار بلائیں"),key=f"auto_for_{queue['id']}",
+            help=t("After completion or a missed turn, call the next waiting token at this counter. Check-in is still required.",
+                   "معائنہ مکمل ہونے یا باری چھوٹنے پر اسی کاؤنٹر کا اگلا ٹوکن بلائیں۔ تصدیق پھر بھی ضروری ہے۔"))
+        a,b=st.columns(2)
+        a.metric(t("Waiting", "انتظار میں"), len(waiting))
+        b.metric(t("Next token","اگلا ٹوکن"),ticket(waiting[0]['number'],queue['id']) if waiting else '—')
         if active:
             st.markdown(
                 f'<div class="qe-ticket" dir="{"rtl" if urdu else "ltr"}"><div>'
@@ -903,10 +963,10 @@ def show_staff():
                     proof=st.text_input(t("Scan QR with a keyboard scanner or enter private ticket code","سکینر سے کیو آر یا ٹوکن کا نجی کوڈ درج کریں"),type="password")
                     if st.form_submit_button(t("Verify and start service","تصدیق کریں اور سروس شروع کریں"),type="primary"):
                         staff_action(store.verify_start,active["id"],proof,queue["id"])
-                if st.button(t("Mark missed", "باری چھوٹ گئی"), key="mark_missed"):
-                    staff_action(store.change_active, active["id"], "missed", queue["id"])
-            elif st.button(t("Complete service", "سروس مکمل کریں"), type="primary", key="complete_service"):
-                staff_action(store.change_active, active["id"], "completed", queue["id"])
+                if st.button(t("Missed & call next","غیر حاضر اور اگلی باری") if auto else t("Mark missed", "باری چھوٹ گئی"), key="mark_missed"):
+                    staff_action(store.change_active, active["id"], "missed", queue["id"], auto)
+            elif st.button(t("Complete & call next","معائنہ مکمل کریں اور اگلی باری بلائیں") if auto else t("Complete service", "سروس مکمل کریں"), type="primary", key="complete_service"):
+                staff_action(store.change_active, active["id"], "completed", queue["id"], auto)
         elif st.button(t("Call next token", "اگلا ٹوکن بلائیں"), type="primary", key="call_next", disabled=not waiting):
             staff_action(store.call_next, queue["id"])
         if st.button(t("Refresh counter", "کاؤنٹر تازہ کریں"), key="staff_refresh"):
@@ -957,11 +1017,15 @@ def notices(uid):
         code=store.current(uid)
         if code:
             state=store.track(code)
-            if state and state['state']=='waiting':departure(state)
+            if state:
+                current=ticket(state['number'],state['queue_id'])
+                turn_alert(current,state['state'],state['ahead'],'inbox')
+                if state['state']=='waiting':departure(state)
+                elif state['state']=='called':st.success(t("It’s your turn. Go to ","آپ کی باری ہے۔ جائیں ")+catalog_label(state['counter']))
             jump('ticket',key='notice_ticket')
         entries=store.notices(uid)
         if not entries:st.info(t('No updates yet.','ابھی کوئی اطلاع نہیں۔'))
-        kinds={'booked':t('Appointment reserved','وقت بک ہو گیا'),'removed':t('Appointment cancelled','ملاقات منسوخ'),'expired':t('Booking expired','وقت گزر گیا')}
+        kinds={'next':t('You’re next','اگلی باری آپ کی ہے'),'booked':t('Appointment reserved','وقت بک ہو گیا'),'removed':t('Appointment cancelled','ملاقات منسوخ'),'expired':t('Booking expired','وقت گزر گیا')}
         for row in entries:
             stamp=row['at']
             if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=timezone.utc)

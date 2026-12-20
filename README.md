@@ -32,3 +32,17 @@ Use fictional data only. Launching this version adds four tables to the existing
 python -m unittest discover -s tests -v
 ```
 
+
+## Automatic handoff and sound
+
+In Staff counter enable **Auto-call next** for the selected queue. Completing a visit or marking a missed turn now calls the first waiting token inside the same transaction. With no waiting visitor the counter stays idle. Verify the next ticket before starting service. Manual mode remains the default.
+
+On My token or the signed-in notification screen select **Enable sound**. A test tone confirms activation. Keep that screen open. The next-in-line and called states use different tones. The browser may suspend audio in background tabs. No device permission or contact information is requested.
+
+For a session-only walk-through open **Practice clinic**, enable **100-patient demo · 50 → 51**, enable sound, then select **Complete 50 & call 51**. This scenario leaves the public database and ordinary practice register untouched. The automated 100-token database test is in tests/test_handoff.py.
+
+## Optional private phone pilot
+
+The hosted demo does not collect phone numbers or send external messages. A separate operator-run pilot_alerts.py worker supports a single consenting test recipient per active ticket. Run it privately against the same database, outside the web process. Set QE_PILOT_TICKET (private tracking code) and QUEUEEASE_DATABASE_URL via private environment settings. Run python pilot_alerts.py for a simulated preview. It polls every five seconds for up to an hour and exits on call, completion, cancellation or failure.
+
+Only after verifying the recipient, consent and provider setup, install the optional twilio package in the worker environment. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, QE_ALERT_FROM and QE_ALERT_TO (international numbers with +), QE_RECIPIENT_OPT_IN=confirmed and QE_ALERT_MODE=sms or whatsapp. WhatsApp requires approved static templates QE_WA_NEXT_SID and QE_WA_CALLED_SID. Provider charges may apply. Never commit credentials, numbers or ticket codes. Stop the worker if consent is withdrawn. No durable retries, delivery receipts or cross-restart deduplication are provided. Check the provider before restarting.
