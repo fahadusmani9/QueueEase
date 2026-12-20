@@ -7,7 +7,7 @@ import requests
 from clinic_directory import valid_position, distance_km
 
 OSRM = "https://routing.openstreetmap.de/routed-car"
-OVERPASS = "https://overpass-api.de/api/interpreter"
+OVERPASS = "https://overpass.private.coffee/api/interpreter"
 _lock = threading.Lock()
 _last = {}
 
@@ -20,7 +20,7 @@ def lookup(url, **kwargs):
             raise ValueError("busy")
         _last[service] = now
     with requests.request(
-        "POST" if service == "overpass" else "GET",
+        "GET",
         url,
         headers={
             "User-Agent": "QueueEase/1.0 (+https://github.com/fahadusmani9/QueueEase)"
@@ -46,10 +46,10 @@ def lookup(url, **kwargs):
 def hospitals(origin, radius):
     lat, lon = origin
     query = (
-        f"[out:json][timeout:8];nwr(around:{min(radius,10)*1000},{lat},{lon})"
+        f"[out:json][timeout:8][maxsize:33554432];nwr(around:{min(radius,10)*1000},{lat},{lon})"
         '["amenity"="hospital"]["name"];out center 120;'
     )
-    payload = lookup(OVERPASS, data={"data": query})
+    payload = lookup(OVERPASS, params={"data": query})
     if "remark" in payload or not isinstance(payload.get("elements"), list):
         raise ValueError("overpass")
     rows = []

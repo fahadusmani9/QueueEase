@@ -128,7 +128,7 @@ def directory_results(t, origin, radius, rows, snapshot_date):
         st.session_state.map_scope = scope
     st.caption(
         t(
-            f"OpenStreetMap snapshot · {snapshot_date}. Online searches send the approximate origin to Overpass. Driving requests send origin and destinations to OSRM, which logs requests. Map tiles load from OpenStreetMap.",
+            f"OpenStreetMap snapshot · {snapshot_date}. Online searches send the approximate origin to Overpass (Private.coffee). Driving requests send origin and destinations to OSRM, which logs requests. Map tiles load from OpenStreetMap.",
             f"نقشہ · {snapshot_date}۔ آن لائن تلاش پر اندازاً مقام اوور پاس اور راستے کی درخواست پر مقام اور منزل OSRM کو بھیجے جاتے ہیں۔ درخواست ریکارڈ ہو سکتی ہے۔",
         )
     )
@@ -264,7 +264,7 @@ def directory_results(t, origin, radius, rows, snapshot_date):
     )
     draw_map(t, origin, found, selected, route)
     st.caption(
-        "[OSRM / FOSSGIS](https://routing.openstreetmap.de/about.html) · [Fix the map](https://www.openstreetmap.org/fixthemap) · [Overpass](https://overpass-api.de/)"
+        "[OSRM / FOSSGIS](https://routing.openstreetmap.de/about.html) · [Fix the map](https://www.openstreetmap.org/fixthemap) · [Overpass](https://overpass.private.coffee/)"
     )
     st.subheader(t("Nearby listings", "قریبی مقامات"))
     types = {
