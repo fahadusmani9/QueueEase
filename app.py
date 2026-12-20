@@ -400,6 +400,52 @@ background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b
 .st-key-qe_access_patient{--qe-accent:#214783;--qe-paper:#deebff;--qe-edge:#aec4e6;--qe-ink:#173455}
 .st-key-qe_access_staff{--qe-accent:#67365f;--qe-paper:#f3e2f3;--qe-edge:#d2acd3;--qe-ink:#4a2346}
 @media(max-width:767px){.stApp [data-testid="stMainBlockContainer"]{padding-top:4.25rem}}
+
+/* The map search and practice counter use light buttons with dark labels. */
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics [data-testid="stForm"],
+.st-key-qe_view_practice [data-testid="stForm"],
+.st-key-qe_open_practice100,
+.st-key-p100_start,
+.st-key-p100_generate,
+.st-key-p100_slip) button{
+  background:#dff4ff!important;color:#142e46!important;border:2px solid #5686a3!important;
+  min-height:2.8rem;min-width:0;width:auto;max-width:100%;
+}
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics [data-testid="stForm"],
+.st-key-qe_view_practice [data-testid="stForm"],
+.st-key-qe_open_practice100,
+.st-key-p100_start,
+.st-key-p100_generate,
+.st-key-p100_slip) button :is(p,span){
+  color:#142e46!important;-webkit-text-fill-color:#142e46!important;opacity:1!important;
+}
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics [data-testid="stForm"],
+.st-key-qe_view_practice [data-testid="stForm"],
+.st-key-qe_open_practice100,
+.st-key-p100_start,
+.st-key-p100_generate,
+.st-key-p100_slip) button p{
+  display:block;white-space:normal;overflow:visible;text-overflow:clip;
+  overflow-wrap:anywhere;line-height:1.35;font-size:1rem;font-weight:720;
+}
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics [data-testid="stForm"],
+.st-key-qe_view_practice [data-testid="stForm"],
+.st-key-qe_open_practice100,
+.st-key-p100_start,
+.st-key-p100_generate,
+.st-key-p100_slip) button:hover:not(:disabled){background:#c1e7fa!important;border-color:#346883!important}
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics [data-testid="stForm"],
+.st-key-qe_view_practice [data-testid="stForm"],
+.st-key-qe_open_practice100,
+.st-key-p100_start,
+.st-key-p100_generate,
+.st-key-p100_slip) button:disabled{background:#e8eef2!important;color:#334d62!important;opacity:1!important}
+.stApp [data-testid="stMain"] :is(.st-key-qe_view_clinics [data-testid="stForm"],
+.st-key-qe_view_practice [data-testid="stForm"],
+.st-key-qe_open_practice100,
+.st-key-p100_start,
+.st-key-p100_generate,
+.st-key-p100_slip) button:focus-visible{outline:3px solid #193b59!important;outline-offset:3px}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
