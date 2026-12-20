@@ -345,6 +345,37 @@ background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b
   .stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stColumn"]{flex:1 1 45%!important;width:auto!important;min-width:0}
   .stApp [data-testid="stMain"] .qe-topline{padding:.6rem .7rem;min-height:4rem}
 }
+
+/* Stack the page glyph above its label; give wrapped labels room on phones. */
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button{
+  display:flex;flex-direction:column;justify-content:center;align-items:center;
+  gap:.38rem;height:auto;min-height:4.55rem;padding:.6rem .45rem;
+}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button :is([data-testid="stIconMaterial"],[data-testid="stIcon"]){
+  flex:none;font-size:1.45rem;line-height:1.2
+}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button [data-testid="stMarkdownContainer"]{
+  width:100%;min-width:0
+}
+.stApp [data-testid="stMain"] .st-key-qe_top_menu button p{
+  display:block;max-width:100%;text-align:center;overflow:visible;text-overflow:clip;
+  white-space:normal;overflow-wrap:anywhere;line-height:1.3;color:inherit
+}
+.stApp [data-testid="stMain"] .qe-topline{
+  flex-direction:column;justify-content:center;text-align:center;gap:.5rem;
+  min-height:6.5rem;padding:.8rem;overflow:visible
+}
+.qe-topline .qe-page-glyph{margin-inline:auto}
+.stApp [data-testid="stMain"] .qe-page-stack strong{white-space:normal;line-height:1.25}
+.stApp [data-testid="stMain"] .st-key-qe_open_practice100 button{
+  min-height:3.15rem;border-radius:16px
+}
+@media(max-width:767px){
+  .stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stHorizontalBlock"]{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem
+  }
+  .stApp [data-testid="stMain"] .st-key-qe_top_menu [data-testid="stColumn"]{width:100%!important;min-width:0}
+}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -897,8 +928,9 @@ def show_practice_clinic():
                  "فرضی کلینک کا ایک دن دیکھیں اور سمجھیں کہ وزیٹر کو اپنی باری کیسے نظر آتی ہے۔"))
     st.info(t("Practice only. These sample tokens are separate from the live queue.",
               "یہ صرف مشق ہے۔ یہ نمونہ ٹوکن اصل قطار سے الگ ہیں۔"))
-    st.button(label("practice100"), icon=PAGES["practice100"][2], type="primary",
-              key="qe_open_practice100", on_click=go, args=("practice100",))
+    st.button(t("Practice Service Counter · 100 patients", "پریکٹس سروس کاؤنٹر · ۱۰۰ مریض"),
+              icon=PAGES["practice100"][2], type="primary",
+              key="qe_open_practice100", on_click=go, args=("practice100",), use_container_width=True)
     fixture = Path(__file__).resolve().parent / "tests" / "fixtures" / "fictional_clinic_day.json"
     try:
         queues = json.loads(fixture.read_text(encoding="utf-8"))["queues"]

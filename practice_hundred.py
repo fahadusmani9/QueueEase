@@ -7,6 +7,13 @@ from time import monotonic
 N = 100
 TTL = 2 * 60 * 60
 LIMIT = 32
+MAX_TICKETS = 150
+
+
+def sample_patient(number):
+    if not 1 <= number <= MAX_TICKETS:
+        raise ValueError('Invalid practice patient number')
+    return f'{NAMES[(number-1)%len(NAMES)]} {number:03d}', f'PAT-{number:03d}', f'PHONE-SAMPLE-{number:03d}'
 NAMES = ("Amina", "Hamza", "Sana", "Bilal", "Zoya", "Ali", "Hira", "Omar", "Maryam", "Zain")
 STATES = {
     "waiting": ("Waiting", "انتظار میں"), "called": ("Called", "باری آ گئی"),
@@ -70,11 +77,21 @@ class PracticeBank:
                 run.current = ix + 1
             return True
 
+    def issue(self, key):
+        with self._lock:
+            self._evict()
+            run = self._runs.get(key)
+            if not run or len(run.states) >= MAX_TICKETS:
+                return None
+            run.tickets += (token_urlsafe(9),)
+            run.states.append("waiting")
+            return len(run.states)
+
     def code(self, key, number):
         with self._lock:
             self._evict()
             run = self._runs.get(key)
-            return f"{run.visitor_prefix}.{run.tickets[number-1]}" if run and 1 <= number <= N else None
+            return f"{run.visitor_prefix}.{run.tickets[number-1]}" if run and 1 <= number <= len(run.states) else None
 
     def visitor(self, code):
         with self._lock:

@@ -28,3 +28,10 @@ class PracticeHundredTest(unittest.TestCase):
         self.assertFalse(bank.advance(a,1,"next"))
         self.assertIsNone(bank.visitor(a))
         self.assertIsNone(bank.visitor(bank.code(b,2).split('.')[0]+'.'+second.split('.')[1]))
+
+    def test_issue_a_new_practice_ticket(self):
+        bank=PracticeBank()
+        key=bank.start()
+        self.assertEqual(bank.issue(key),101)
+        self.assertEqual(bank.visitor(bank.code(key,101)),(101,"waiting",None,100))
+        self.assertIsNone(bank.code(key,102))
