@@ -21,11 +21,11 @@ Choose Create account to generate a random sign-in key. Copy it privately before
 
 Appointments reserve one slot per visitor account and one visitor per service slot. A booking becomes an ordinary FIFO token on the first eligible app refresh on the same day at or after the slot in Pakistan time. Existing active tickets must finish first. There is no independent background worker. Check My token or Notifications at the scheduled time. A scheduled slot does not guarantee an exact consultation time.
 
-Notifications are in the app. No text messages, email or OS push alerts are sent. The QR contains the private tracking code. Use a keyboard scanner or type the code at the selected staff counter. Keep the code private. Staff can see queue statistics and change the fallback duration per service. No separate administrator role exists in this demo.
+By default notifications are in the app. WhatsApp requires a separate opt-in pilot configuration below. The QR contains the private tracking code. Use a keyboard scanner or type the code at the selected staff counter. Keep the code private. Staff can see queue statistics and change the fallback duration per service. No separate administrator role exists in this demo.
 
-The estimated wait uses the median of up to 20 recent completed service durations once five valid samples exist (1–120 minutes). Earlier estimates use the configurable duration. Time already spent in active service is deducted. Departure guidance subtracts the travel time and five extra minutes.
+The fallback estimate uses the median of up to 20 recent completed service durations once five valid samples exist (1–120 minutes). Earlier estimates use the configurable duration. Time already spent in active service is deducted. Departure guidance subtracts the travel time and five extra minutes.
 
-Use fictional data only. Launching this version adds four tables to the existing database. Existing guest tokens remain valid. SQLite data can disappear during cloud restarts. For a pilot requiring persistence, configure PostgreSQL before collecting data.
+Use fictional data only. Launching this version creates any missing tables to the existing database. Existing guest tokens remain valid. SQLite data can disappear during cloud restarts. For a pilot requiring persistence, configure PostgreSQL before collecting data.
 
 ## Test
 ```text
@@ -43,6 +43,21 @@ In Practice clinic, choose any doctor and a token to track. Enable Auto-call nex
 
 ## Optional private phone pilot
 
-The hosted demo does not collect phone numbers or send external messages. A separate operator-run pilot_alerts.py worker supports a single consenting test recipient per active ticket. Run it privately against the same database, outside the web process. Set QE_PILOT_TICKET (private tracking code) and QUEUEEASE_DATABASE_URL via private environment settings. Run python pilot_alerts.py for a simulated preview. It polls every five seconds for up to an hour and exits on call, completion, cancellation or failure.
+The default demo does not collect phone numbers or send external messages. A separate operator-run pilot_alerts.py worker supports a single consenting test recipient per active ticket. Run it privately against the same database, outside the web process. Set QE_PILOT_TICKET (private tracking code) and QUEUEEASE_DATABASE_URL via private environment settings. Run python pilot_alerts.py for a simulated preview. It polls every five seconds for up to an hour and exits on call, completion, cancellation or failure.
 
-Only after verifying the recipient, consent and provider setup, install the optional twilio package in the worker environment. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, QE_ALERT_FROM and QE_ALERT_TO (international numbers with +), QE_RECIPIENT_OPT_IN=confirmed and QE_ALERT_MODE=sms or whatsapp. WhatsApp requires approved static templates QE_WA_NEXT_SID and QE_WA_CALLED_SID. Provider charges may apply. Never commit credentials, numbers or ticket codes. Stop the worker if consent is withdrawn. No durable retries, delivery receipts or cross-restart deduplication are provided. Check the provider before restarting.
+Only after verifying the recipient, consent and provider setup, install the project requirements in the worker environment. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, QE_ALERT_FROM and QE_ALERT_TO (international numbers with +), QE_RECIPIENT_OPT_IN=confirmed and QE_ALERT_MODE=sms or whatsapp. WhatsApp requires approved static templates QE_WA_NEXT_SID and QE_WA_CALLED_SID. Provider charges may apply. Never commit credentials, numbers or ticket codes. Stop the worker if consent is withdrawn. No durable retries, delivery receipts or cross-restart deduplication are provided. Check the provider before restarting.
+
+## Hackathon walkthrough
+
+1. Open **Compare hospitals**, choose a service and enter travel minutes for each connected branch. The estimate assumes travel overlaps with remote queuing. It prefers branches reachable before the expected call, then the shortest time to service. Travel times are entered manually. Selecting a branch opens the visitor form without issuing a token.
+2. Expand **Try wait prediction** to explore 72 synthetic visits. This does not populate the database. Each actual queue uses its own last 200 completed visit records. From 30 valid records, ridge regression on time of day and weekends must beat the recent median on a chronological holdout of about 20% before use. Error is measured per visit, not for the entire wait.
+3. Sign in with a demo key and open **Register hospital**. Use fictional data. Under **Administration**, unlocked staff can review submissions. Approval creates an independent queue and counter in the connected catalog. The separate nearby-clinic lookup does not enroll clinics. Staff access is shared across demo sites.
+4. **Administration** also shows daily activity in Pakistan time, wait to service, peak hour, a chart, aggregate CSV and model validation. Refresh the page for current analytics.
+
+### Optional WhatsApp pilot in the app
+
+Use either the separate worker above or integrated sending for a ticket to avoid duplicates. Default is off. In private Streamlit secrets configure QE_ALERT_MODE="whatsapp", TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, QE_ALERT_FROM (approved international sender with +), QE_WA_NEXT_SID and QE_WA_CALLED_SID (approved static Twilio Content templates). Charges can apply.
+
+Verify each recipient and obtain consent privately. Generate a unique key per ticket with Python secrets.token_urlsafe(32). Set QE_WHATSAPP_PAIRS to a JSON string mapping the lowercase hex SHA-256 digest of each UTF-8 key to the corresponding verified international number with +. Share the original key privately with that recipient. Never commit the mapping or keys. Remove retired mappings and never reuse keys.
+
+On **My token**, a waiting visitor enters the pairing key and confirms consent. They can stop alerts there. The app claims next and called events before provider submission. Queue changes commit first. Submitted means provider acceptance only. In-flight sends cannot be recalled. Failed or interrupted sends have no automatic retries. This pilot has no delivery receipts. Use a persistent database and keep in-app tracking open.
