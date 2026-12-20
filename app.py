@@ -176,6 +176,11 @@ background:var(--qe-accent,#174b90)!important;border-color:var(--qe-accent,#174b
 .st-key-qe_welcome_actions [data-testid="stColumn"]{display:flex}
 .st-key-qe_welcome_actions :is(.st-key-qe_card_visit,.st-key-qe_card_ticket,.st-key-qe_card_practice){min-height:12.75rem}
 }
+@media(min-width:768px){
+.qe-hero{padding:1.35rem 2rem;margin-top:0}
+.st-key-qe_welcome_actions [data-testid="stColumn"] [data-testid="stMarkdownContainer"]>p{min-height:3.3rem}
+.qe-nav-caption{margin-bottom:.65rem!important}
+}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -199,14 +204,14 @@ def config(key, default=""):
 
 # Streamlit can retain the imported module and cached DB objects across a deploy.
 # Resolve the current implementation before constructing a fresh catalog resource.
-if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 2:
+if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 3:
     queue_store = reload(queue_store)
 QueueError = queue_store.QueueError
 ticket = queue_store.ticket
 
 
 @st.cache_resource
-def get_reception_store(url):
+def get_visit_store_v3(url):
     return queue_store.QueueStore(url)
 
 
@@ -223,6 +228,10 @@ def status_text(s):
 
 def show_error(exc):
     msgs = {
+        'duplicate':t('You already have an active token.','آپ کا ٹوکن موجود ہے۔'),
+        'invalid_code':t('Check the code for the called token.','ٹوکن کا کوڈ چیک کریں۔'),
+        'expired':t('This time has passed. Choose another slot.','وقت گزر گیا۔ نیا وقت چنیں۔'),
+        'taken':t('This slot was just booked. Please choose another.','یہ وقت بک ہو گیا ہے۔ دوسرا وقت منتخب کریں۔'),
         "queue_full": t("The queue is full. Please try later.", "قطار بھر گئی ہے۔ دوبارہ کوشش کریں۔"),
         "counter_busy": t("Finish the current token before calling another.", "اگلا ٹوکن بلانے سے پہلے موجودہ ٹوکن مکمل کریں۔"),
         "empty": t("No waiting tokens yet.", "ابھی قطار میں کوئی ٹوکن نہیں ہے۔"),
@@ -263,8 +272,13 @@ db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
-    store = get_reception_store(db)
+    store = get_visit_store_v3(db)
     catalog = store.catalog()
+    account=store.account(st.session_state.get("passkey"))
+    for q in catalog:store.admit(q["id"])
+    if account:
+        own_code=store.current(account["id"])
+        if own_code:st.session_state.current_code=own_code
 except (SQLAlchemyError, ValueError):
     st.error(t("The queue database is unavailable.", "قطار کا ڈیٹا بیس دستیاب نہیں۔"))
     st.stop()
@@ -333,9 +347,10 @@ with st.sidebar:
         groups = (
             (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "clinics", "board", "practice")),
             (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
-            (t("ACCOUNT", "اکاؤنٹ"), ("signin", "register")),
+            (t("ACCOUNT", "اکاؤنٹ"), (() if account else ("signin", "register"))),
         )
     for index, (title, pages) in enumerate(groups):
+        if not pages:continue
         st.markdown(f'<div class="qe-nav-caption">{escape(title)}</div>', unsafe_allow_html=True)
         for item in pages:
             nav_button(item)
@@ -346,6 +361,14 @@ with st.sidebar:
                 st.button(t("I’m clinic staff", "میں کلینک کا عملہ ہوں"), icon=":material/support_agent:",
                           key="qe_sidebar_choose_staff", on_click=choose_workspace, args=("staff",),
                           use_container_width=True)
+
+
+    if workspace=='staff':
+        st.button(t("Back to visitor","وزیٹر پر واپس"),on_click=choose_workspace,args=("visitor",))
+    if account:
+        if st.button(t('Sign out','لاگ آؤٹ')):
+            st.session_state.clear()
+            st.rerun()
 
 
 def panel(title, desc, preview=False):
@@ -445,9 +468,10 @@ def show_tracking(code):
     if state["state"] == "waiting":
         st.caption(t(f"Estimated wait: about {state['estimate']} min. This is not a guarantee.",
                      f"اندازاً انتظار: {state['estimate']} منٹ۔ یہ وقت یقینی نہیں ہے۔"))
+        departure(state)
         if state["ahead"] == 0:
             st.info(t("You’re next in the waiting queue. Watch for your call.", "قطار میں اگلی باری آپ کی ہے۔ اعلان دیکھتے رہیں۔"))
-        if st.button(t("Cancel my token", "میرا ٹوکن منسوخ کریں"), key="cancel_token"):
+        if st.checkbox(t("I want to cancel this ticket","میں یہ ٹوکن منسوخ کرنا چاہتا ہوں"),key="want_cancel_"+str(state["number"])) and st.button(t("Cancel my token", "میرا ٹوکن منسوخ کریں"), key="cancel_token"):
             try:
                 store.cancel(code, state["queue_id"])
                 st.rerun()
@@ -482,6 +506,10 @@ def show_visitor():
                  "ڈیجیٹل ٹوکن لیں یا اپنے نجی کوڈ سے باری دوبارہ دیکھیں۔"))
     queue = queue_picker("visitor")
     location_card(queue)
+    waiting,eta,_=store.forecast(queue['id'])
+    st.info(t(f"{waiting} waiting · Estimated wait {eta} min",f"{waiting} منتظر · انتظار تقریباً {eta} منٹ"))
+    if not account:
+        st.session_state.travel=st.number_input(t("Travel time (minutes)","سفر کے منٹ"),0,240,st.session_state.get("travel",10))
     if st.button(t("Join the queue", "قطار میں شامل ہوں"), type="primary", key="join_token"):
         try:
             old_code = st.session_state.get("current_code")
@@ -489,7 +517,7 @@ def show_visitor():
             if previous and previous["state"] in ("waiting", "called", "serving"):
                 st.warning(t("You already have an active token in this session.", "اس سیشن میں آپ کا ٹوکن پہلے سے موجود ہے۔"))
             else:
-                st.session_state.current_code = store.issue(queue["id"])
+                st.session_state.current_code = store.issue(queue["id"],uid=account["id"] if account else None)
                 st.rerun()
         except QueueError as e:
             show_error(e)
@@ -509,6 +537,7 @@ def show_visitor():
 @st.fragment(run_every=5)
 def show_board(queue):
     try:
+        store.admit(queue["id"])
         counts = store.doctor_counts(queue["id"])
     except SQLAlchemyError:
         st.warning(t("Could not refresh the board.", "بورڈ کی معلومات تازہ نہیں ہو سکیں۔"))
@@ -815,6 +844,7 @@ def show_staff():
         return
     if unlock():
         queue = queue_picker("staff")
+        jump('admin',key='counter_admin')
         location_card(queue)
         with st.form("staff_issue_form"):
             st.markdown("**" + t("Issue a reception token", "استقبالیہ سے ٹوکن جاری کریں") + "**")
@@ -869,8 +899,10 @@ def show_staff():
                 unsafe_allow_html=True,
             )
             if active["state"] == "called":
-                if st.button(t("Start service", "سروس شروع کریں"), type="primary", key="start_service"):
-                    staff_action(store.change_active, active["id"], "serving", queue["id"])
+                with st.form(f"verify_{active['id']}",clear_on_submit=True):
+                    proof=st.text_input(t("Scan QR with a keyboard scanner or enter private ticket code","سکینر سے کیو آر یا ٹوکن کا نجی کوڈ درج کریں"),type="password")
+                    if st.form_submit_button(t("Verify and start service","تصدیق کریں اور سروس شروع کریں"),type="primary"):
+                        staff_action(store.verify_start,active["id"],proof,queue["id"])
                 if st.button(t("Mark missed", "باری چھوٹ گئی"), key="mark_missed"):
                     staff_action(store.change_active, active["id"], "missed", queue["id"])
             elif st.button(t("Complete service", "سروس مکمل کریں"), type="primary", key="complete_service"):
@@ -902,59 +934,113 @@ def show_ticket_page():
     with right:
         st.caption(t("Private tracking code", "نجی ٹریکنگ کوڈ"))
         st.code(code, language=None)
-        st.markdown(
-            f'<div class="qe-stub" dir="{"rtl" if urdu else "ltr"}"><strong>{t("QR check-in", "کیو آر چیک اِن")}</strong>'
-            f'<br>{t("Not enabled in this demo. Use the tracking code to reopen your token.", "اس نمونے میں دستیاب نہیں۔ ٹوکن کھولنے کے لیے ٹریکنگ کوڈ استعمال کریں۔")}</div>',
-            unsafe_allow_html=True,
-        )
+        import io,qrcode
+        buffer=io.BytesIO()
+        qrcode.make(code).save(buffer,format='PNG')
+        st.image(buffer.getvalue(),width=185,caption=t('Private QR • Show only at check-in','نجی کیو آر • صرف کاؤنٹر پر دکھائیں'))
+        st.download_button(t('Save QR','کیو آر محفوظ کریں'),buffer.getvalue(),file_name='QueueEase-QR.png',mime='image/png')
 
 
-def show_preview(page):
-    plans = {
-        "signin": (t("Account access", "اکاؤنٹ تک رسائی"),
-            t("Visitor accounts are not enabled. This demo does not collect passwords.",
-              "وزیٹر اکاؤنٹس فعال نہیں ہیں۔ یہ نمونہ پاس ورڈ نہیں لیتا۔"),
-            [(t("Continue as a guest", "مہمان کے طور پر جاری رکھیں"),
-              t("Take and track a token without signing in.", "لاگ اِن کے بغیر ٹوکن لیں اور اپنی باری دیکھیں۔"))]),
-        "register": (t("Account access", "اکاؤنٹ تک رسائی"),
-            t("Registration is a design preview. No account or personal record is created.",
-              "رجسٹریشن صرف ڈیزائن کا نمونہ ہے۔ کوئی اکاؤنٹ یا ذاتی ریکارڈ نہیں بنتا۔"),
-            [(t("Guest access is available", "مہمان رسائی دستیاب ہے"),
-              t("You can use the visitor dashboard without sharing contact details.", "رابطے کی معلومات دیے بغیر وزیٹر ڈیش بورڈ استعمال کریں۔"))]),
-        "appointments": (t("Plan a visit", "دورے کی منصوبہ بندی"),
-            t("Appointment booking is not enabled in this demo.", "اس نمونے میں ملاقات بک نہیں ہو سکتی۔"),
-            [(t("Upcoming appointments", "آنے والی ملاقاتیں"),
-              t("No appointment data is collected or displayed in this preview.", "اس نمونے میں ملاقات کا ڈیٹا نہیں لیا یا دکھایا جاتا۔"))]),
-        "booking": (t("Plan a visit", "دورے کی منصوبہ بندی"),
-            t("This is the proposed booking screen. It cannot reserve a time slot.", "یہ مجوزہ بکنگ سکرین ہے۔ وقت محفوظ نہیں ہو سکتا۔"),
-            [(t("Choose a service and date", "سروس اور تاریخ منتخب کریں"),
-              t("Available slots will appear here once scheduling is connected.", "شیڈولنگ فعال ہونے پر دستیاب اوقات یہاں دکھائی دیں گے۔"))]),
-        "notifications": (t("Visitor workspace", "وزیٹر کے لیے"),
-            t("This preview does not send SMS or push notifications.", "یہ نمونہ ایس ایم ایس یا پش اطلاع نہیں بھیجتا۔"),
-            [(t("See live turn updates", "اپنی باری کی تازہ معلومات دیکھیں"),
-              t("Open your ticket to check if the counter has called you.", "کاؤنٹر کے بلانے کا حال دیکھنے کے لیے اپنا ٹوکن کھولیں۔"))]),
-        "profile": (t("Visitor workspace", "وزیٹر کے لیے"),
-            t("Profile editing is not enabled. No name, phone number or email is stored by this screen.",
-              "پروفائل کی تبدیلی دستیاب نہیں۔ یہ سکرین نام، فون یا ای میل محفوظ نہیں کرتی۔"),
-            [(t("Language", "زبان"), t("Use the sidebar to switch between English and Urdu.", "انگریزی یا اردو کے لیے سائیڈ بار استعمال کریں۔"))]),
-        "admin": (t("Operations", "عملی امور"),
-            t("Administration is not enabled. The service directory contains fictional branches and counters.",
-              "انتظامیہ دستیاب نہیں۔ سروس ڈائریکٹری میں فرضی برانچیں اور کاؤنٹر ہیں۔"),
-            [(t("Branches and services", "برانچیں اور خدمات"), t("Configuration is planned, not connected.", "ترتیبات منصوبے میں ہیں، ابھی دستیاب نہیں۔")),
-             (t("Counters and reports", "کاؤنٹر اور رپورٹس"), t("No administrative actions or sample statistics are shown.", "انتظامی کاروائی یا فرضی اعداد نہیں دکھائے جاتے۔"))]),
-    }
-    kicker, desc, cards = plans[page]
-    qe_heading(kicker, label(page), desc)
-    for title, detail in cards:
-        panel(title, detail, preview=True)
-    if page == "appointments":
-        jump("booking", t("View booking design", "بکنگ ڈیزائن دیکھیں"))
-    elif page == "notifications":
-        jump("ticket", primary=True)
-    elif page == "admin":
-        jump("staff")
+def enter_account(secret):
+    if not store.account(secret):
+        st.error(t("Check your private sign-in key.","نجی کلید درست کریں۔"))
+        return
+    st.session_state.passkey=secret
+    st.session_state.pop("current_code",None)
+    go("profile")
+    st.rerun()
+
+@st.fragment(run_every=5)
+def notices(uid):
+    try:
+        for q in catalog:store.admit(q["id"])
+        code=store.current(uid)
+        if code:
+            state=store.track(code)
+            if state and state['state']=='waiting':departure(state)
+            jump('ticket',key='notice_ticket')
+        entries=store.notices(uid)
+        if not entries:st.info(t('No updates yet.','ابھی کوئی اطلاع نہیں۔'))
+        kinds={'booked':t('Appointment reserved','وقت بک ہو گیا'),'removed':t('Appointment cancelled','ملاقات منسوخ'),'expired':t('Booking expired','وقت گزر گیا')}
+        for row in entries:
+            stamp=row['at']
+            if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=timezone.utc)
+            msg=kinds[row['kind']] if row['kind'] in kinds else status_text(row['kind'])
+            st.write(msg+' · '+row['ref'])
+            st.caption(stamp.astimezone(queue_store.PK).strftime('%d %b %Y · %H:%M PKT'))
+    except SQLAlchemyError:st.warning(t('Reconnect to see updates.','دوبارہ کوشش کریں۔'))
+
+def departure(state):
+    if account and not account['reminders']:return
+    travel=account['travel'] if account else st.session_state.get('travel',10)
+    delay=state['estimate']-travel-5
+    msg=t(f'Leave in about {delay} minutes.',f'تقریباً {delay} منٹ بعد نکلیں۔') if delay>0 else t('If you are off site, leave now.','اگر آپ ابھی تک نہیں پہنچے تو اب نکلیں۔')
+    st.info(msg+' '+t(f'Travel {travel} min + 5 min buffer.',f'سفر {travel} منٹ اور ۵ منٹ اضافی۔'))
+
+def show_workspace(page):
+    st.subheader(label(page))
+    if page=='admin':
+        if not staff_session_unlocked():return
+        q=queue_picker('admin')
+        location_card(q)
+        show_board(q)
+        default=store.forecast(q['id'])[2]
+        m=st.number_input(t("Default minutes per visit","فی مریض متوقع منٹ"),1,120,default,key=f"avg_{q['id']}")
+        st.caption(t('After five valid visits the estimate uses recent median service time.','پانچ معائنوں کے بعد حالیہ دورانیے کا درمیانی وقت استعمال ہوگا۔'))
+        if st.button(t('Save duration','دورانیہ محفوظ کریں'),type='primary'):
+            store.set_minutes(q['id'],m)
+            st.success(t('Saved','محفوظ ہو گیا'))
+        return
+    if not account:
+        if page=='register':
+            st.write(t('Create a demo account without a name, phone or email. Save the private key to sign in again.','نام یا فون کے بغیر ڈیمو اکاؤنٹ بنائیں۔ دوبارہ لاگ ان کے لیے کلید سنبھالیں۔'))
+            if st.button(t('Generate my sign-in key','نجی کلید بنائیں'),type='primary'):
+                secret=store.new_pass()
+                st.session_state.fresh=True
+                enter_account(secret)
+            jump('signin')
+        elif page=='signin':
+            with st.form('signin_form',clear_on_submit=True):
+                secret=st.text_input(t('Private sign-in key','نجی کلید'),type='password',max_chars=40)
+                if st.form_submit_button(label('signin')):enter_account(secret.strip().upper())
+            jump('register')
+        else:
+            st.info(t('Sign in or create a free demo account. Guest tokens work without an account.','لاگ ان کریں یا مفت ڈیمو اکاؤنٹ بنائیں۔ مہمان ٹوکن بغیر اکاؤنٹ دستیاب ہے۔'))
+            jump('signin',primary=True);jump('register')
+            if page=='notifications':jump('ticket')
+        return
+    uid=account['id']
+    if page=='notifications':
+        st.caption(t('In-app updates only. Keep this screen open for reminders.','صرف ایپ میں اطلاعات۔ یاد دہانی کے لیے یہ سکرین کھلی رکھیں۔'))
+        notices(uid)
+    elif page in ('appointments','booking'):
+        old=store.reservation(uid)
+        if old:
+            st.success(t('Reserved for ','بکنگ ')+old['slot']+' PKT')
+            location_card(next(q for q in catalog if q['id']==old['qid']))
+            if st.button(t('Cancel reservation','بکنگ منسوخ کریں')):
+                store.unbook(uid,old['qid'],old['slot']);st.rerun()
+        st.caption(t('One slot per account. When due, your booking joins the queue on the next app update once any active ticket ends. Open My token to track it.','ایک اکاؤنٹ پر ایک بکنگ۔ مقررہ وقت پر ایپ کھلنے اور پچھلا ٹوکن ختم ہونے پر قطار میں شامل ہوں گے۔'))
+        q=queue_picker('reserve')
+        today=datetime.now(queue_store.PK).date()
+        d=st.date_input(t('Visit date','تاریخ'),today+queue_store.timedelta(days=1),min_value=today,max_value=today+queue_store.timedelta(days=30))
+        taken=store.taken(q['id'],d,uid)
+        options=[v for v in queue_store.SLOTS if v not in taken and str(d)+' '+v>datetime.now(queue_store.PK).strftime('%Y-%m-%d %H:%M')]
+        if not options:st.info(t('Choose another date.','دوسری تاریخ منتخب کریں۔'));return
+        slot=st.selectbox(t('Available time (PKT)','دستیاب وقت'),options)
+        if st.button(t('Reschedule','وقت تبدیل کریں') if old else t('Confirm booking','بکنگ کی تصدیق کریں'),type='primary'):
+            store.reserve(uid,q['id'],f'{d} {slot}');st.rerun()
     else:
-        jump("visitor", primary=True)
+        if st.session_state.get('fresh'):
+            st.warning(t('Save this private key before signing out. It cannot be recovered.','لاگ آؤٹ سے پہلے نجی کلید محفوظ کریں۔ دوبارہ حاصل نہیں ہو گی۔'))
+            st.code(st.session_state.passkey,language=None)
+            if st.button(t('I saved my key','کلید محفوظ کر لی')):st.session_state.fresh=False;st.rerun()
+        with st.form('prefs'):
+            travel=st.number_input(t('Travel time in minutes','سفر کے منٹ'),0,240,account['travel'])
+            enabled=st.checkbox(t('Departure reminders','روانگی کی یاد دہانی'),value=account['reminders'])
+            if st.form_submit_button(t('Save preferences','محفوظ کریں')):
+                store.settings(uid,travel,enabled);st.success(t('Saved','محفوظ ہو گیا'))
+        jump('appointments',primary=True);jump('visitor')
 
 
 def welcome_icon(kind):
@@ -982,6 +1068,7 @@ st.caption(t("Fictional service-center data. Do not enter personal information."
              "سروس سینٹر کا ڈیٹا فرضی ہے۔ ذاتی معلومات درج نہ کریں۔"))
 if page == "landing":
     show_landing_hero()
+    if account:jump("appointments",key="quick_booking")
     with st.container(key="qe_welcome_actions"):
         st.subheader(t("Start here", "یہاں سے شروع کریں"))
         visitor, my_ticket, practice = st.columns(3)
@@ -1006,8 +1093,9 @@ if page == "landing":
                        "فرضی ٹوکن بنائیں اور اس کی باری دیکھیں۔ اصلی معلومات نہیں۔"))
             st.button(t("Try the practice clinic", "پریکٹس کلینک آزمائیں"), icon=":material/science:",
                       key="qe_jump_practice", on_click=go, args=("practice",), use_container_width=True)
-    jump("clinics", t("Find a clinic near me", "قریبی کلینک تلاش کریں"))
-    jump("board")
+    left,right=st.columns(2)
+    with left:jump("clinics", t("Find a clinic near me", "قریبی کلینک تلاش کریں"))
+    with right:jump("board")
     branches = {q["branch"] for q in catalog}
     counters = {(q["branch"], q["counter"]) for q in catalog}
     stats = st.columns(3)
@@ -1029,4 +1117,8 @@ else:
         elif page == "staff":
             show_staff()
         else:
-            show_preview(page)
+            try:
+                show_workspace(page)
+            except QueueError as e:show_error(e)
+            except SQLAlchemyError:st.warning(t("Please refresh and try again.","دوبارہ کوشش کریں۔"))
+
