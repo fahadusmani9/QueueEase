@@ -205,14 +205,15 @@ def config(key, default=""):
 
 # Streamlit can retain the imported module and cached DB objects across a deploy.
 # Resolve the current implementation before constructing a fresh catalog resource.
-if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 4:
+if getattr(queue_store, "CLINIC_FLOW_VERSION", None) != 5:
     queue_store = reload(queue_store)
+import hospital_tools as hub
 QueueError = queue_store.QueueError
 ticket = queue_store.ticket
 
 
 @st.cache_resource
-def get_visit_store_v4(url):
+def get_visit_store_v5(url):
     return queue_store.QueueStore(url)
 
 
@@ -229,6 +230,9 @@ def status_text(s):
 
 def show_error(exc):
     msgs = {
+        'fields':t('Check all names and fields. Use letters, spaces, digits, periods or hyphens.','تمام خانے درست کریں۔'),
+        'pending':t('Your application is under review.','درخواست زیر غور ہے۔'),
+        'already_exists':t('This counter already exists.','یہ کاؤنٹر پہلے سے موجود ہے۔'),
         'duplicate':t('You already have an active token.','آپ کا ٹوکن موجود ہے۔'),
         'invalid_code':t('Check the code for the called token.','ٹوکن کا کوڈ چیک کریں۔'),
         'expired':t('This time has passed. Choose another slot.','وقت گزر گیا۔ نیا وقت چنیں۔'),
@@ -273,7 +277,7 @@ db = config("QUEUEEASE_DATABASE_URL")
 if not db:
     db = "sqlite:///" + str(Path(__file__).resolve().with_name("queueease.sqlite3"))
 try:
-    store = get_visit_store_v4(db)
+    store = get_visit_store_v5(db)
     catalog = store.catalog()
     account=store.account(st.session_state.get("passkey"))
     for q in catalog:store.admit(q["id"])
@@ -298,6 +302,8 @@ PAGES = {
     "register": ("Create account", "اکاؤنٹ بنائیں", ":material/person_add:"),
     "staff": ("Staff counter", "عملے کا کاؤنٹر", ":material/support_agent:"),
     "admin": ("Administration", "انتظامیہ", ":material/admin_panel_settings:"),
+    "compare": ("Compare hospitals", "ہسپتالوں کا موازنہ", ":material/compare_arrows:"),
+    "hospitals": ("Register hospital", "ہسپتال رجسٹر کریں", ":material/local_hospital:"),
     "booking": ("Book appointment", "ملاقات کا وقت لیں", ":material/event_available:"),
 }
 BRAND = '''<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#00796e"/>
@@ -347,7 +353,7 @@ with st.sidebar:
     else:
         groups = (
             (t("PATIENT & VISITOR", "مریض اور وزیٹر"), ("landing", "visitor", "ticket", "clinics", "board", "practice")),
-            (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("appointments", "notifications", "profile")),
+            (t("PLAN A VISIT", "دورے کی منصوبہ بندی"), ("compare", "appointments", "notifications", "profile", "hospitals")),
             (t("ACCOUNT", "اکاؤنٹ"), (() if account else ("signin", "register"))),
         )
     for index, (title, pages) in enumerate(groups):
@@ -414,10 +420,21 @@ def doctor_title(queue):
 
 
 def queue_picker(scope):
-    branches = list(dict.fromkeys(q["branch"] for q in catalog))
+    def site(q):
+        return (q["organization"], q["branch"])
+    branches = list(dict.fromkeys(map(site, catalog)))
+    choice = st.session_state.pop("recommended", None) if scope == "visitor" else None
+    if choice:
+        chosen = next((q for q in catalog if q["id"] == choice[0]), None)
+        if chosen:
+            st.session_state[f"{scope}_branch"] = site(chosen)
+            st.session_state[f"{scope}_service_{branches.index(site(chosen))}"] = choice[0]
+            st.session_state.travel = choice[1]
+            st.session_state.trip_choice = choice
     col_a, col_b = st.columns(2)
-    branch = col_a.selectbox(t("Branch", "برانچ"), branches, format_func=catalog_label, key=f"{scope}_branch")
-    records = {q["id"]: q for q in catalog if q["branch"] == branch}
+    branch = col_a.selectbox(t("Branch", "برانچ"), branches,
+        format_func=lambda b: " · ".join(map(catalog_label,b)), key=f"{scope}_branch")
+    records = {q["id"]: q for q in catalog if site(q) == branch}
     qid = col_b.selectbox(t("Doctor and service", "ڈاکٹر اور سروس"), list(records),
         format_func=lambda id_: f'{doctor_title(records[id_])} · {catalog_label(records[id_]["service"])}',
         key=f"{scope}_service_{branches.index(branch)}")
@@ -479,10 +496,11 @@ def show_tracking(code):
                      f"اندازاً انتظار: {state['estimate']} منٹ۔ یہ وقت یقینی نہیں ہے۔"))
         if state["ahead"] == 0:
             st.info(t("You’re next in the waiting queue. Watch for your call.", "قطار میں اگلی باری آپ کی ہے۔ اعلان دیکھتے رہیں۔"))
-        departure(state)
+        departure(state,code)
         if st.checkbox(t("I want to cancel this ticket","میں یہ ٹوکن منسوخ کرنا چاہتا ہوں"),key="want_cancel_"+str(state["number"])) and st.button(t("Cancel my token", "میرا ٹوکن منسوخ کریں"), key="cancel_token"):
             try:
                 store.cancel(code, state["queue_id"])
+                hub.notify(store,state["queue_id"],config)
                 st.rerun()
             except QueueError as e:
                 show_error(e)
@@ -516,6 +534,7 @@ def show_visitor():
     queue = queue_picker("visitor")
     location_card(queue)
     waiting,eta,_=store.forecast(queue['id'])
+    st.caption(t("Estimate source","اندازے کا ذریعہ")+" · "+hub.method(store.model_report(queue['id']),t))
     st.info(t(f"{waiting} waiting · Estimated wait {eta} min",f"{waiting} منتظر · انتظار تقریباً {eta} منٹ"))
     if not account:
         st.session_state.travel=st.number_input(t("Travel time (minutes)","سفر کے منٹ"),0,240,st.session_state.get("travel",10))
@@ -527,6 +546,9 @@ def show_visitor():
                 st.warning(t("You already have an active token in this session.", "اس سیشن میں آپ کا ٹوکن پہلے سے موجود ہے۔"))
             else:
                 st.session_state.current_code = store.issue(queue["id"],uid=account["id"] if account else None)
+                choice = st.session_state.pop("trip_choice", None)
+                if account and choice and choice[0] == queue["id"]:
+                    st.session_state.trip_override = (st.session_state.current_code, choice[1])
                 st.rerun()
         except QueueError as e:
             show_error(e)
@@ -792,6 +814,7 @@ def unlock():
 def staff_action(fn, *args):
     try:
         fn(*args)
+        hub.notify(store,args[0] if len(args)==1 else args[2],config)
         st.rerun()
     except QueueError as e:
         show_error(e)
@@ -865,6 +888,8 @@ def show_staff_register(queue):
 
 
 def show_staff():
+    if st.session_state.pop("alert_failure",False):
+        st.warning(t("Queue updated. Check alert status.","قطار اپ ڈیٹ ہوئی۔ اطلاع چیک کریں۔"))
     qe_heading(t("Staff workspace", "عملے کے لیے"), t("Service counter", "سروس کاؤنٹر"),
                t("Call the next person, start service, and close the ticket when done.",
                  "اگلی باری بلائیں، سروس شروع کریں اور مکمل ہونے پر ٹوکن بند کریں۔"))
@@ -972,6 +997,7 @@ def show_ticket_page():
         qrcode.make(code).save(buffer,format='PNG')
         st.image(buffer.getvalue(),width=185,caption=t('Private QR • Show only at check-in','نجی کیو آر • صرف کاؤنٹر پر دکھائیں'))
         st.download_button(t('Save QR','کیو آر محفوظ کریں'),buffer.getvalue(),file_name='QueueEase-QR.png',mime='image/png')
+        hub.whatsapp(store,code,t,config)
 
 
 def enter_account(secret):
@@ -993,7 +1019,7 @@ def notices(uid):
             if state:
                 current=ticket(state['number'],state['queue_id'])
                 turn_alert(current,state['state'],state['ahead'],'inbox')
-                if state['state']=='waiting':departure(state)
+                if state['state']=='waiting':departure(state,code)
                 elif state['state']=='called':st.success(t("It’s your turn. Go to ","آپ کی باری ہے۔ جائیں ")+catalog_label(state['counter']))
             jump('ticket',key='notice_ticket')
         entries=store.notices(uid)
@@ -1007,23 +1033,30 @@ def notices(uid):
             st.caption(stamp.astimezone(queue_store.PK).strftime('%d %b %Y · %H:%M PKT'))
     except SQLAlchemyError:st.warning(t('Reconnect to see updates.','دوبارہ کوشش کریں۔'))
 
-def departure(state):
+def departure(state,code):
     if account and not account['reminders']:return
     travel=account['travel'] if account else st.session_state.get('travel',10)
+    override=st.session_state.get("trip_override")
+    if override and override[0]==code:travel=override[1]
     delay=state['estimate']-travel-5
     msg=t(f'Leave in about {delay} minutes.',f'تقریباً {delay} منٹ بعد نکلیں۔') if delay>0 else t('If you are off site, leave now.','اگر آپ ابھی تک نہیں پہنچے تو اب نکلیں۔')
     st.info(msg+' '+t(f'Travel {travel} min + 5 min buffer.',f'سفر {travel} منٹ اور ۵ منٹ اضافی۔'))
 
 def show_workspace(page):
+    if page=='compare':
+        hub.compare(store,catalog,t,catalog_label,doctor_title,go,account)
+        return
     st.subheader(label(page))
     if page=='admin':
         if not staff_session_unlocked():return
+        hub.review(store,t,catalog_label)
         q=queue_picker('admin')
         location_card(q)
         show_board(q)
+        hub.analytics(store,q['id'],t)
         default=store.forecast(q['id'])[2]
         m=st.number_input(t("Default minutes per visit","فی مریض متوقع منٹ"),1,120,default,key=f"avg_{q['id']}")
-        st.caption(t('After five valid visits the estimate uses recent median service time.','پانچ معائنوں کے بعد حالیہ دورانیے کا درمیانی وقت استعمال ہوگا۔'))
+        st.caption(t('After five valid visits the median is available. Regression is used only when more accurate in validation.','پانچ معائنوں کے بعد حالیہ دورانیے کا درمیانی وقت استعمال ہوگا۔'))
         if st.button(t('Save duration','دورانیہ محفوظ کریں'),type='primary'):
             store.set_minutes(q['id'],m)
             st.success(t('Saved','محفوظ ہو گیا'))
@@ -1047,8 +1080,11 @@ def show_workspace(page):
             if page=='notifications':jump('ticket')
         return
     uid=account['id']
+    if page=='hospitals':
+        hub.registration(store,uid,t,catalog_label)
+        return
     if page=='notifications':
-        st.caption(t('In-app updates only. Keep this screen open for reminders.','صرف ایپ میں اطلاعات۔ یاد دہانی کے لیے یہ سکرین کھلی رکھیں۔'))
+        st.caption(t('Keep this screen open for reminders. See My token for WhatsApp availability.','صرف ایپ میں اطلاعات۔ یاد دہانی کے لیے یہ سکرین کھلی رکھیں۔'))
         notices(uid)
     elif page in ('appointments','booking'):
         old=store.reservation(uid)
@@ -1105,6 +1141,7 @@ st.caption(t("Fictional service-center data. Do not enter personal information."
              "سروس سینٹر کا ڈیٹا فرضی ہے۔ ذاتی معلومات درج نہ کریں۔"))
 if page == "landing":
     show_landing_hero()
+    jump("compare",key="compare_home",primary=True)
     if account:jump("appointments",key="quick_booking")
     with st.container(key="qe_welcome_actions"):
         st.subheader(t("Start here", "یہاں سے شروع کریں"))
@@ -1133,8 +1170,8 @@ if page == "landing":
     left,right=st.columns(2)
     with left:jump("clinics", t("Find a clinic near me", "قریبی کلینک تلاش کریں"))
     with right:jump("board")
-    branches = {q["branch"] for q in catalog}
-    counters = {(q["branch"], q["counter"]) for q in catalog}
+    branches = {(q["organization"],q["branch"]) for q in catalog}
+    counters = {(q["organization"],q["branch"], q["counter"]) for q in catalog}
     stats = st.columns(3)
     stats[0].metric(t("Sample branches", "نمونہ برانچیں"), len(branches))
     stats[1].metric(t("Service queues", "سروس قطاریں"), len(catalog))

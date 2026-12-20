@@ -107,7 +107,39 @@ inbox = Table(
     Column("ref", String(60), nullable=False),
     Column("at", DateTime(timezone=True), nullable=False),
 )
-CLINIC_FLOW_VERSION = 4
+
+
+def local_dt(dt):
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(PK)
+
+
+requests_table = Table(
+    "qe_hospital_requests",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("uid", ForeignKey("qe_demo_passes.id"), nullable=False),
+    Column("hospital", String(64), nullable=False),
+    Column("city", String(32), nullable=False),
+    Column("branch", String(48), nullable=False),
+    Column("doctor", String(58), nullable=False),
+    Column("counter", String(32), nullable=False),
+    Column("service", String(90), nullable=False),
+    Column("minutes", Integer, nullable=False),
+    Column("status", String(12), nullable=False),
+    Column("queue_id", ForeignKey("queues.id"), unique=True),
+)
+wa = Table(
+    "qe_whatsapp_optin",
+    metadata,
+    Column("token_id", ForeignKey("tokens.id"), primary_key=True),
+    Column("pair", String(64), nullable=False, unique=True),
+    Column("since", DateTime(timezone=True), nullable=False),
+    Column("next_state", String(15), nullable=False),
+    Column("called_state", String(15), nullable=False),
+)
+SERVICES = ("General enquiries", "Document collection", "Student services")
+
+CLINIC_FLOW_VERSION = 5
 SAMPLE_ALIASES = (
     "Sample Patient A",
     "Sample Patient B",
@@ -392,7 +424,9 @@ class QueueStore:
         start, end = self._today_window()
         q = select(
             func.count().filter(tokens.c.state == "waiting").label("waiting"),
-            func.min(tokens.c.number).filter(tokens.c.state=="waiting").label("next_token"),
+            func.min(tokens.c.number)
+            .filter(tokens.c.state == "waiting")
+            .label("next_token"),
             func.max(tokens.c.number)
             .filter(tokens.c.state.in_(ACTIVE))
             .label("current_token"),
@@ -467,6 +501,7 @@ class QueueStore:
                 later.label("behind"),
                 active.label("active"),
                 mine.c.queue_id,
+                queues.c.organization,
                 queues.c.branch,
                 queues.c.service,
                 queues.c.counter,
@@ -492,25 +527,33 @@ class QueueStore:
             row["ahead"] = row["behind"] = row["estimate"] = None
         return row
 
-    def duration(self, c, qid, default):
+    def model(self, c, qid, default):
+        from prediction import predict
+
         starts = history.alias("starts")
-        durations = c.execute(
+        visits = c.execute(
             select(starts.c.at, tokens.c.updated_at)
-            .join_from(tokens, starts, starts.c.token_id == tokens.c.id)
+            .join_from(tokens, starts, tokens.c.id == starts.c.token_id)
             .where(
                 tokens.c.queue_id == qid,
                 tokens.c.state == "completed",
                 starts.c.state == "serving",
             )
             .order_by(tokens.c.updated_at.desc())
-            .limit(20)
+            .limit(200)
         )
-        samples = [
-            (b - a).total_seconds() / 60
-            for a, b in durations
-            if 60 <= (b - a).total_seconds() <= 7200
-        ]
-        avg = median(samples) if len(samples) >= 5 else default
+        rows = [(local_dt(a), (b - a).total_seconds() / 60) for a, b in visits]
+        return predict(rows, now().astimezone(PK), default)
+
+    def model_report(self, qid):
+        with self.engine.connect() as c:
+            default = c.scalar(
+                select(queues.c.service_minutes).where(queues.c.id == qid)
+            )
+            return self.model(c, qid, default)
+
+    def duration(self, c, qid, default):
+        avg = self.model(c, qid, default)["minutes"]
         current = c.execute(
             select(tokens.c.state, tokens.c.updated_at).where(
                 tokens.c.queue_id == qid, tokens.c.state.in_(ACTIVE)
@@ -718,3 +761,221 @@ class QueueStore:
             if not row:
                 raise QueueError("invalid_code")
             self._update(c, row, "serving")
+
+    def register_site(
+        self, uid, hospital, city, branch, doctor, counter, service, minutes
+    ):
+        import unicodedata
+
+        def clean(value, limit):
+            text = " ".join(value.split())
+            if (
+                not 1 <= len(text) <= limit
+                or not any(ch.isalpha() for ch in text)
+                or not all(
+                    ch in " .-()" or unicodedata.category(ch)[0] in "LMN" for ch in text
+                )
+            ):
+                raise QueueError("fields")
+            return text
+
+        values = dict(
+            hospital=clean(hospital, 64),
+            city=clean(city, 32),
+            branch=clean(branch, 48),
+            doctor=clean(doctor, 58),
+            counter=clean(counter, 32),
+        )
+        if not uid or service not in SERVICES or not 1 <= minutes <= 120:
+            raise QueueError("fields")
+        with self.mutate(1) as (c, _):
+            if c.scalar(
+                select(requests_table.c.id).where(
+                    requests_table.c.uid == uid, requests_table.c.status == "pending"
+                )
+            ):
+                raise QueueError("pending")
+            return c.execute(
+                insert(requests_table).values(
+                    **values,
+                    service=service,
+                    minutes=minutes,
+                    uid=uid,
+                    status="pending",
+                )
+            ).inserted_primary_key[0]
+
+    def applications(self, uid=None):
+        q = select(requests_table).order_by(requests_table.c.id.desc())
+        q = (
+            q.where(requests_table.c.uid == uid)
+            if uid
+            else q.where(requests_table.c.status == "pending")
+        )
+        with self.engine.connect() as c:
+            return c.execute(q.limit(40)).mappings().all()
+
+    def review_site(self, rid, approve):
+        with self.mutate(1) as (c, _):
+            row = (
+                c.execute(
+                    select(requests_table).where(
+                        requests_table.c.id == rid, requests_table.c.status == "pending"
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if not row:
+                raise QueueError("expired")
+            qid = None
+            if approve:
+                branch = row["branch"] + " · " + row["city"]
+                duplicate = select(queues.c.id).where(
+                    func.lower(queues.c.organization) == row["hospital"].lower(),
+                    func.lower(queues.c.branch) == branch.lower(),
+                    func.lower(queues.c.counter) == row["counter"].lower(),
+                )
+                if c.scalar(duplicate):
+                    raise QueueError("already_exists")
+                qid = c.scalar(select(func.max(queues.c.id))) + 1
+                c.execute(
+                    insert(queues).values(
+                        id=qid,
+                        organization=row["hospital"],
+                        branch=branch,
+                        counter=row["counter"],
+                        service=row["service"],
+                        service_minutes=row["minutes"],
+                        next_number=1,
+                    )
+                )
+                c.execute(
+                    insert(clinic_doctors).values(
+                        queue_id=qid, display_name=row["doctor"]
+                    )
+                )
+            c.execute(
+                update(requests_table)
+                .where(requests_table.c.id == rid)
+                .values(status="approved" if approve else "declined", queue_id=qid)
+            )
+            return qid
+
+    def summary(self, qid):
+        start, end = self._today_window()
+        with self.engine.connect() as c:
+            rows = c.execute(
+                select(tokens.c.id, tokens.c.created_at, tokens.c.state).where(
+                    tokens.c.queue_id == qid,
+                    tokens.c.created_at >= start,
+                    tokens.c.created_at < end,
+                )
+            ).all()
+            visits = c.execute(
+                select(tokens.c.created_at, history.c.at)
+                .join_from(tokens, history, tokens.c.id == history.c.token_id)
+                .where(
+                    tokens.c.queue_id == qid,
+                    history.c.state == "serving",
+                    history.c.at >= start,
+                    history.c.at < end,
+                )
+            ).all()
+        hours = [0] * 24
+        for row in rows:
+            hours[local_dt(row.created_at).hour] += 1
+        waits = [max(0, (b - a).total_seconds() / 60) for a, b in visits]
+        return dict(
+            issued=len(rows),
+            missed=sum(r.state == "missed" for r in rows),
+            cancelled=sum(r.state == "cancelled" for r in rows),
+            wait=round(sum(waits) / len(waits), 1) if waits else None,
+            hours=hours,
+        )
+
+    def subscribe(self, code, pair):
+        with self.engine.begin() as c:
+            token = c.scalar(
+                select(tokens.c.id).where(
+                    tokens.c.tracking_code == code, tokens.c.state == "waiting"
+                )
+            )
+            if not token:
+                raise QueueError("expired")
+            c.execute(
+                insert(wa).values(
+                    token_id=token,
+                    pair=pair,
+                    since=now(),
+                    next_state="ready",
+                    called_state="ready",
+                )
+            )
+
+    def subscription(self, code):
+        with self.engine.connect() as c:
+            return (
+                c.execute(
+                    select(wa)
+                    .join_from(wa, tokens)
+                    .where(tokens.c.tracking_code == code)
+                )
+                .mappings()
+                .first()
+            )
+
+    def unsubscribe(self, code):
+        with self.engine.begin() as c:
+            c.execute(
+                delete(wa).where(
+                    wa.c.token_id.in_(
+                        select(tokens.c.id).where(tokens.c.tracking_code == code)
+                    )
+                )
+            )
+
+    def claim_alert(self, qid):
+        with self.mutate(qid) as (c, _):
+            active = c.execute(
+                select(tokens.c.id, tokens.c.state).where(
+                    tokens.c.queue_id == qid, tokens.c.state.in_(ACTIVE)
+                )
+            ).first()
+            if not active:
+                return []
+            tid = active.id if active.state == "called" else None
+            upcoming = c.scalar(
+                select(tokens.c.id)
+                .where(tokens.c.queue_id == qid, tokens.c.state == "waiting")
+                .order_by(tokens.c.number)
+                .limit(1)
+            )
+            jobs = []
+            for token, stage in [(tid, "called"), (upcoming, "next")]:
+                if token is None:
+                    continue
+                column = wa.c[stage + "_state"]
+                pair = c.scalar(
+                    select(wa.c.pair).where(wa.c.token_id == token, column == "ready")
+                )
+                if (
+                    pair
+                    and c.execute(
+                        update(wa)
+                        .where(
+                            wa.c.token_id == token, column == "ready", wa.c.pair == pair
+                        )
+                        .values({column: "claimed"})
+                    ).rowcount
+                ):
+                    jobs.append((token, pair, stage))
+            return jobs
+
+    def alert_result(self, token, pair, stage, result):
+        with self.engine.begin() as c:
+            c.execute(
+                update(wa)
+                .where(wa.c.token_id == token, wa.c.pair == pair)
+                .values({wa.c[stage + "_state"]: result})
+            )
