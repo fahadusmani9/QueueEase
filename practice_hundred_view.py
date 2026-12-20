@@ -4,7 +4,7 @@ from practice_hundred import MAX_TICKETS, STATES, PracticeBank, sample_patient
 
 
 @st.cache_resource
-def practice_bank():
+def practice_bank_v2():
     return PracticeBank()
 
 
@@ -22,7 +22,7 @@ def show_practice_hundred(t, heading, printable_page):
              t("Practice visitor tracking", "پریکٹس وزیٹر ٹریکنگ"),
              t("Practice sign-in", "پریکٹس سائن اِن"))
     mode = st.radio(t("Choose a practice view", "پریکٹس کا حصہ چنیں"), modes, horizontal=True, key="p100_mode")
-    bank = practice_bank()
+    bank = practice_bank_v2()
     if mode == modes[2]:
         st.subheader(t("Practice sign-in", "پریکٹس سائن اِن"))
         st.caption(t("Choose a fictional name and matching sample phone. This does not create a real account or verify a phone.",
